@@ -1,5 +1,9 @@
 # Novedades de QvaTube
 
+## 2.2.5
+- QvaTube estrena servidor nuevo, más rápido y estable: ahora la app se conecta a qvatube.live.
+- Por el cambio de servidor tendrás que iniciar sesión una vez más al actualizar. Tus favoritos, tu plan y tu progreso siguen intactos.
+
 ## 2.2.4
 - Nuevo en el Gestor de descargas: elige dónde guardar tus descargas, en el almacenamiento interno o en la tarjeta SD. Ideal para teléfonos con poco espacio. Toca el icono de la tarjeta SD arriba en el gestor.
 - Lo que ya descargaste se queda donde estaba y lo sigues viendo normal; solo lo nuevo se guarda en la ubicación elegida.
