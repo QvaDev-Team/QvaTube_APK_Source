@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
 
+import '../../core/config/app_config.dart';
 import '../../core/network/api_client.dart';
 import '../../core/platform/device_channel.dart';
 import '../../core/theme/app_colors.dart';
@@ -132,7 +133,7 @@ class _CreatorScreenState extends ConsumerState<CreatorScreen>
     final pct = (panel.rate * 100).round();
     final text = 'Crea tu cuenta en QvaTube con mi código ${panel.code} y '
         'recibe 1 día de Ultra gratis: películas, series, anime, música, '
-        'libros y TV en un solo lugar. https://qvatube.hidenplay.net';
+        'libros y TV en un solo lugar. ${AppConfig.webUrl}';
     final shared = await DeviceChannel.shareText(text);
     if (!shared) {
       await Clipboard.setData(ClipboardData(text: panel.code));

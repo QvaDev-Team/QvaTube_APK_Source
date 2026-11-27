@@ -157,11 +157,14 @@ flutter build appbundle --release
 
 ## 🔌 Servidor y configuración
 
-La app consume la **API de QvaTube** (`https://qvatube.hidenplay.net/`).
+La app consume la **API de QvaTube** (`https://qvatube.live/`; la web está en `https://qvatube.live/web`).
 
 ```bash
 # Apuntar a otro servidor
 flutter run --dart-define=API_URL=https://otro-servidor/
+
+# Pruebas contra el host temporal (HTTP, solo builds debug)
+flutter run --dart-define=API_URL=http://qvatube.coalbyte.fun:27253/
 ```
 
 | Archivo | Para qué sirve |

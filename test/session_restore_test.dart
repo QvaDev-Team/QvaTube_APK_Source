@@ -33,8 +33,30 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({
       AppConfig.sessionCookieKey: 'qva_session=abc',
+      AppConfig.sessionHostKey: SessionStore.currentHost,
       AppConfig.sessionUserKey: savedUser,
     });
+  });
+
+  test('una sesión guardada para otro host (hidenplay.net) se descarta',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      AppConfig.sessionCookieKey: 'qva_session=vieja',
+      AppConfig.sessionUserKey: savedUser,
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final store = SessionStore(prefs);
+
+    expect(store.cookie, isNull);
+    expect(prefs.getString(AppConfig.sessionCookieKey), isNull);
+    expect(prefs.getString(AppConfig.sessionUserKey), isNull);
+
+    await store.save('qva_session=nueva');
+    expect(store.cookie, 'qva_session=nueva');
+    expect(
+      prefs.getString(AppConfig.sessionHostKey),
+      SessionStore.currentHost,
+    );
   });
 
   test('con la conexión agotada se conserva la sesión guardada', () async {

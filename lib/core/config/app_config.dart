@@ -6,10 +6,22 @@ abstract final class AppConfig {
   ///
   /// Puede sobreescribirse en build con:
   /// `flutter run --dart-define=API_URL=https://host/`
+  ///
+  /// Producción: `https://qvatube.live/` (Cloudflare, sin puerto). Para
+  /// pruebas contra el host temporal, solo en debug:
+  /// `--dart-define=API_URL=http://qvatube.coalbyte.fun:27253/`
   static const String apiBaseUrl = String.fromEnvironment(
     'API_URL',
-    defaultValue: 'https://qvatube.hidenplay.net/',
+    defaultValue: 'https://qvatube.live/',
   );
+
+  /// Web pública (la raíz `/` es solo una landing publicitaria).
+  static String get webUrl {
+    final base = apiBaseUrl.endsWith('/')
+        ? apiBaseUrl.substring(0, apiBaseUrl.length - 1)
+        : apiBaseUrl;
+    return '$base/web';
+  }
 
   /// Las pantallas ya están conectadas a la API de QvaTube. Si hay que dejar
   /// la app en modo "sin red" (por ejemplo, mientras se define el contenido
@@ -23,6 +35,11 @@ abstract final class AppConfig {
 
   /// Clave de almacenamiento de la sesión (cookie `qva_session`).
   static const String sessionCookieKey = 'qvatube.session_cookie';
+
+  /// Host al que pertenece la cookie guardada. Las cookies van ligadas al
+  /// dominio: si la API cambia de host (p. ej. hidenplay.net -> qvatube.live)
+  /// la sesión guardada se descarta y hay que iniciar sesión de nuevo.
+  static const String sessionHostKey = 'qvatube.session_host';
 
   /// Último usuario de `GET /api/auth/me` (JSON), para entrar sin red.
   static const String sessionUserKey = 'qvatube.session_user';

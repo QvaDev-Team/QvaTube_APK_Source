@@ -30,14 +30,36 @@ class SessionStore {
 
   final SharedPreferences _prefs;
 
-  String? get cookie => _prefs.getString(AppConfig.sessionCookieKey);
+  /// Host de la API actual (p. ej. `qvatube.live`).
+  static String get currentHost =>
+      Uri.tryParse(AppConfig.apiBaseUrl)?.host ?? AppConfig.apiBaseUrl;
+
+  /// Cookie guardada, solo si pertenece al host actual de la API.
+  ///
+  /// Las cookies están ligadas al dominio: una sesión guardada para otro
+  /// servidor (las versiones anteriores usaban `qvatube.hidenplay.net` y no
+  /// guardaban el host) no vale en el nuevo, así que se descarta junto con
+  /// el usuario guardado y la app pide iniciar sesión de nuevo.
+  String? get cookie {
+    final value = _prefs.getString(AppConfig.sessionCookieKey);
+    if (value == null || value.isEmpty) return null;
+    if (_prefs.getString(AppConfig.sessionHostKey) != currentHost) {
+      _prefs.remove(AppConfig.sessionCookieKey);
+      _prefs.remove(AppConfig.sessionHostKey);
+      _prefs.remove(AppConfig.sessionUserKey);
+      return null;
+    }
+    return value;
+  }
 
   Future<void> save(String? cookie) async {
     if (cookie == null || cookie.isEmpty) {
       await _prefs.remove(AppConfig.sessionCookieKey);
+      await _prefs.remove(AppConfig.sessionHostKey);
       return;
     }
     await _prefs.setString(AppConfig.sessionCookieKey, cookie);
+    await _prefs.setString(AppConfig.sessionHostKey, currentHost);
   }
 
   /// Último usuario conocido, para abrir la app con mala conexión sin
