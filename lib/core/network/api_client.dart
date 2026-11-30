@@ -34,7 +34,8 @@ class RemoteCallsDisabledException extends ApiException {
 
 /// Cliente HTTP de QvaTube.
 ///
-/// - Base URL desde `AppConfig.apiBaseUrl`.
+/// - Base URL desde `AppConfig.apiBaseUrl`, con cambio automático a
+///   `AppConfig.apiFallbackBaseUrl` si el dominio principal falla.
 /// - Envía la cookie de sesión `qva_session` y la captura del `Set-Cookie`
 ///   (la API de autenticación usa cookie HttpOnly, ver `securitySchemes` en
 ///   doc/openapi.json).
@@ -42,15 +43,29 @@ class ApiClient {
   ApiClient({
     Dio? dio,
     String baseUrl = AppConfig.apiBaseUrl,
+    String? fallbackBaseUrl,
     this.remoteCallsEnabled = AppConfig.remoteCallsEnabled,
     void Function(String? cookie)? onSessionCookie,
     this.responseCache,
-  }) {
+  }) : _syncGlobalConfig =
+           (dio == null && baseUrl == AppConfig.apiBaseUrl) ||
+           fallbackBaseUrl != null,
+       _primaryBaseUrl = dio != null && dio.options.baseUrl.isNotEmpty
+           ? dio.options.baseUrl
+           : baseUrl,
+       _fallbackBaseUrl =
+           fallbackBaseUrl ??
+           (dio == null && baseUrl == AppConfig.apiBaseUrl
+               ? AppConfig.apiFallbackBaseUrl
+               : null) {
+    final initialBaseUrl = _syncGlobalConfig && dio == null
+        ? AppConfig.activeApiBaseUrl
+        : baseUrl;
     _dio =
         dio ??
         Dio(
           BaseOptions(
-            baseUrl: baseUrl,
+            baseUrl: initialBaseUrl,
             connectTimeout: const Duration(seconds: 15),
             receiveTimeout: const Duration(seconds: 30),
             sendTimeout: const Duration(seconds: 30),
@@ -82,6 +97,10 @@ class ApiClient {
   final ResponseCache? responseCache;
 
   late final Dio _dio;
+  final bool _syncGlobalConfig;
+  final String _primaryBaseUrl;
+  final String? _fallbackBaseUrl;
+  bool _fallbackActivated = false;
 
   /// Si es `false` ninguna petición sale del dispositivo.
   final bool remoteCallsEnabled;
@@ -182,15 +201,16 @@ class ApiClient {
     CancelToken? cancelToken,
     String operation = 'la operación',
   }) {
-    return _send(
-      () => _dio.post<dynamic>(
+    var attempt = 0;
+    return _send(() {
+      final payload = attempt++ == 0 ? formData : formData.clone();
+      return _dio.post<dynamic>(
         path,
-        data: formData,
+        data: payload,
         queryParameters: query,
         cancelToken: cancelToken,
-      ),
-      operation: operation,
-    );
+      );
+    }, operation: operation);
   }
 
   Future<Response<dynamic>> _send(
@@ -200,21 +220,86 @@ class ApiClient {
     if (!remoteCallsEnabled) {
       throw RemoteCallsDisabledException(operation);
     }
+    if (_syncGlobalConfig &&
+        _dio.options.baseUrl != AppConfig.activeApiBaseUrl) {
+      _dio.options.baseUrl = AppConfig.activeApiBaseUrl;
+    }
     try {
       return await request();
     } on DioException catch (error) {
-      throw ApiException(
-        _describe(error),
-        statusCode: error.response?.statusCode,
-        details: error.response?.data is Map
-            ? Map<String, dynamic>.from(error.response!.data as Map)
-            : null,
-        network:
-            error.response == null &&
-            error.type != DioExceptionType.cancel &&
-            error.type != DioExceptionType.badCertificate,
-      );
+      if (_shouldTryFallback(error)) {
+        final fallback = _fallbackBaseUrl!;
+        _dio.options.baseUrl = fallback;
+        try {
+          final response = await request();
+          _fallbackActivated = true;
+          if (_syncGlobalConfig) {
+            AppConfig.activateFallback(fallback);
+          }
+          return response;
+        } on DioException catch (fallbackError) {
+          if (fallbackError.response != null) {
+            // El servidor de respaldo respondió (p. ej. 401/404): está vivo,
+            // así que mantenemos el respaldo activo.
+            _fallbackActivated = true;
+            if (_syncGlobalConfig) {
+              AppConfig.activateFallback(fallback);
+            }
+            throw _toApiException(fallbackError);
+          }
+          // El respaldo también falló por red (sin conexión): restauramos el
+          // principal si ningún otro hilo activó el respaldo.
+          if (!_fallbackActivated) {
+            _dio.options.baseUrl = _primaryBaseUrl;
+          }
+          throw _toApiException(fallbackError);
+        }
+      }
+      throw _toApiException(error);
     }
+  }
+
+  bool _shouldTryFallback(DioException error) {
+    final fallback = _fallbackBaseUrl;
+    if (fallback == null || fallback.isEmpty) return false;
+    final attempted = _trimTrailingSlash(error.requestOptions.baseUrl);
+    final normalizedFallback = _trimTrailingSlash(fallback);
+    if (attempted == normalizedFallback) return false;
+
+    if (error.type == DioExceptionType.cancel) return false;
+
+    final status = error.response?.statusCode;
+    if (status != null) {
+      // Errores de gateway/proxy o Cloudflare (502, 503, 504, 520-530).
+      return status == 502 ||
+          status == 503 ||
+          status == 504 ||
+          (status >= 520 && status <= 530);
+    }
+
+    return error.type == DioExceptionType.connectionError ||
+        error.type == DioExceptionType.connectionTimeout ||
+        error.type == DioExceptionType.receiveTimeout ||
+        error.type == DioExceptionType.sendTimeout ||
+        error.type == DioExceptionType.badCertificate ||
+        error.type == DioExceptionType.unknown;
+  }
+
+  static String _trimTrailingSlash(String url) =>
+      url.endsWith('/') ? url.substring(0, url.length - 1) : url;
+
+  ApiException _toApiException(DioException error) {
+    return ApiException(
+      _describe(error),
+      statusCode: error.response?.statusCode,
+      details: error.response?.data is Map
+          ? Map<String, dynamic>.from(error.response!.data as Map)
+          : null,
+      network:
+          error.response == null &&
+          error.type != DioExceptionType.cancel &&
+          error.type != DioExceptionType.badCertificate,
+    );
   }
 
   String _describe(DioException error) {

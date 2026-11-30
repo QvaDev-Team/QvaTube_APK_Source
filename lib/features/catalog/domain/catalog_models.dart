@@ -5,9 +5,10 @@ import '../../../core/config/app_config.dart';
 String absoluteMediaUrl(String? path) {
   if (path == null || path.isEmpty) return '';
   if (path.startsWith('http://') || path.startsWith('https://')) return path;
-  final base = AppConfig.apiBaseUrl.endsWith('/')
-      ? AppConfig.apiBaseUrl.substring(0, AppConfig.apiBaseUrl.length - 1)
-      : AppConfig.apiBaseUrl;
+  final activeBase = AppConfig.activeApiBaseUrl;
+  final base = activeBase.endsWith('/')
+      ? activeBase.substring(0, activeBase.length - 1)
+      : activeBase;
   return '$base$path';
 }
 

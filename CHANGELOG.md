@@ -1,5 +1,8 @@
 # Novedades de QvaTube
 
+## 2.2.6
+- Conexión con respaldo automático: si el servidor principal (qvatube.live) falla o no responde, la app cambia sola al servidor alternativo para que puedas seguir viendo contenido sin interrupciones y sin perder tu sesión.
+
 ## 2.2.5
 - QvaTube estrena servidor nuevo, más rápido y estable: ahora la app se conecta a qvatube.live.
 - Por el cambio de servidor tendrás que iniciar sesión una vez más al actualizar. Tus favoritos, tu plan y tu progreso siguen intactos.

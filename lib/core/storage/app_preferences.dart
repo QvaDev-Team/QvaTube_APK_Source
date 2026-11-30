@@ -32,18 +32,24 @@ class SessionStore {
 
   /// Host de la API actual (p. ej. `qvatube.live`).
   static String get currentHost =>
-      Uri.tryParse(AppConfig.apiBaseUrl)?.host ?? AppConfig.apiBaseUrl;
+      Uri.tryParse(AppConfig.activeApiBaseUrl)?.host ??
+      AppConfig.activeApiBaseUrl;
 
-  /// Cookie guardada, solo si pertenece al host actual de la API.
+  /// Cookie guardada, solo si pertenece a un host conocido de la API
+  /// (principal o respaldo).
   ///
   /// Las cookies están ligadas al dominio: una sesión guardada para otro
   /// servidor (las versiones anteriores usaban `qvatube.hidenplay.net` y no
   /// guardaban el host) no vale en el nuevo, así que se descarta junto con
-  /// el usuario guardado y la app pide iniciar sesión de nuevo.
+  /// el usuario guardado y la app pide iniciar sesión de nuevo. Cambiar entre
+  /// el dominio principal (`qvatube.live`) y el respaldo
+  /// (`qvatube.coalbyte.fun`) conserva la sesión porque apuntan al mismo
+  /// servidor.
   String? get cookie {
     final value = _prefs.getString(AppConfig.sessionCookieKey);
     if (value == null || value.isEmpty) return null;
-    if (_prefs.getString(AppConfig.sessionHostKey) != currentHost) {
+    final savedHost = _prefs.getString(AppConfig.sessionHostKey);
+    if (savedHost == null || !AppConfig.knownApiHosts.contains(savedHost)) {
       _prefs.remove(AppConfig.sessionCookieKey);
       _prefs.remove(AppConfig.sessionHostKey);
       _prefs.remove(AppConfig.sessionUserKey);

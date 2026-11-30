@@ -7,19 +7,70 @@ abstract final class AppConfig {
   /// Puede sobreescribirse en build con:
   /// `flutter run --dart-define=API_URL=https://host/`
   ///
-  /// Producción: `https://qvatube.live/` (Cloudflare, sin puerto). Para
-  /// pruebas contra el host temporal, solo en debug:
-  /// `--dart-define=API_URL=http://qvatube.coalbyte.fun:27253/`
+  /// Producción: `https://qvatube.live/` (Cloudflare, sin puerto).
   static const String apiBaseUrl = String.fromEnvironment(
     'API_URL',
     defaultValue: 'https://qvatube.live/',
   );
 
+  /// Endpoint de respaldo cuando el dominio principal (`qvatube.live`) falla.
+  ///
+  /// Puede sobreescribirse en build con:
+  /// `flutter run --dart-define=API_FALLBACK_URL=http://host:puerto/`
+  /// o desactivarse pasando `--dart-define=API_FALLBACK_URL=`.
+  static const String apiFallbackBaseUrl = String.fromEnvironment(
+    'API_FALLBACK_URL',
+    defaultValue: 'http://qvatube.coalbyte.fun:27253/',
+  );
+
+  static String _activeApiBaseUrl = apiBaseUrl;
+
+  /// Base URL activa en tiempo de ejecución. Empieza en [apiBaseUrl] y cambia
+  /// automáticamente a [apiFallbackBaseUrl] si el servidor principal falla.
+  static String get activeApiBaseUrl => _activeApiBaseUrl;
+
+  /// `true` si hay un endpoint de respaldo distinto al principal.
+  static bool get hasFallbackEndpoint =>
+      apiFallbackBaseUrl.isNotEmpty &&
+      _trimTrailingSlash(apiFallbackBaseUrl) != _trimTrailingSlash(apiBaseUrl);
+
+  /// `true` si la app cambió al endpoint de respaldo.
+  static bool get isUsingFallback =>
+      hasFallbackEndpoint &&
+      _trimTrailingSlash(_activeApiBaseUrl) ==
+          _trimTrailingSlash(apiFallbackBaseUrl);
+
+  /// Activa el endpoint de respaldo para futuras peticiones y URLs de medios.
+  static void activateFallback([String? customFallback]) {
+    final target = customFallback ?? apiFallbackBaseUrl;
+    if (target.isEmpty) return;
+    _activeApiBaseUrl = target.endsWith('/') ? target : '$target/';
+  }
+
+  /// Vuelve al endpoint principal (`apiBaseUrl`).
+  static void resetToPrimary() {
+    _activeApiBaseUrl = apiBaseUrl;
+  }
+
+  /// Hosts equivalentes que apuntan al mismo servidor de QvaTube (principal +
+  /// respaldo). Cambiar entre ellos no invalida la cookie `qva_session`.
+  static Set<String> get knownApiHosts {
+    final hosts = <String>{};
+    for (final raw in [apiBaseUrl, apiFallbackBaseUrl, _activeApiBaseUrl]) {
+      final host = Uri.tryParse(raw)?.host;
+      if (host != null && host.isNotEmpty) {
+        hosts.add(host);
+      }
+    }
+    return hosts;
+  }
+
+  static String _trimTrailingSlash(String url) =>
+      url.endsWith('/') ? url.substring(0, url.length - 1) : url;
+
   /// Web pública (la raíz `/` es solo una landing publicitaria).
   static String get webUrl {
-    final base = apiBaseUrl.endsWith('/')
-        ? apiBaseUrl.substring(0, apiBaseUrl.length - 1)
-        : apiBaseUrl;
+    final base = _trimTrailingSlash(activeApiBaseUrl);
     return '$base/web';
   }
 

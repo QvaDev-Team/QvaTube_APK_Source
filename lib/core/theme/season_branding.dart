@@ -74,13 +74,23 @@ class SeasonBranding {
     try {
       final dio = Dio(
         BaseOptions(
-          baseUrl: AppConfig.apiBaseUrl,
+          baseUrl: AppConfig.activeApiBaseUrl,
           connectTimeout: const Duration(seconds: 10),
           receiveTimeout: const Duration(seconds: 20),
           headers: const {'Cache-Control': 'no-cache'},
         ),
       );
-      final response = await dio.get<Map<String, dynamic>>('/api/season');
+      Response<Map<String, dynamic>> response;
+      try {
+        response = await dio.get<Map<String, dynamic>>('/api/season');
+      } on DioException {
+        if (AppConfig.isUsingFallback || !AppConfig.hasFallbackEndpoint) {
+          rethrow;
+        }
+        dio.options.baseUrl = AppConfig.apiFallbackBaseUrl;
+        response = await dio.get<Map<String, dynamic>>('/api/season');
+        AppConfig.activateFallback();
+      }
       final raw = response.data?['season'];
       final season = raw is String && raw.isNotEmpty ? raw : null;
 

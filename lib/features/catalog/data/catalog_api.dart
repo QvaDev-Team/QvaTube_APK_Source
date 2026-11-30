@@ -571,9 +571,10 @@ class CatalogApi {
     } catch (_) {
       // Sin red o error del servidor: enlace con el slug local.
     }
-    final base = AppConfig.apiBaseUrl.endsWith('/')
-        ? AppConfig.apiBaseUrl.substring(0, AppConfig.apiBaseUrl.length - 1)
-        : AppConfig.apiBaseUrl;
+    final activeBase = AppConfig.activeApiBaseUrl;
+    final base = activeBase.endsWith('/')
+        ? activeBase.substring(0, activeBase.length - 1)
+        : activeBase;
     final suffix = idx > 0 ? '/$idx' : '';
     return '$base/share/$category/$slug$suffix';
   }
