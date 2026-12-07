@@ -12,11 +12,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../../../core/media/music_preloader.dart';
+import '../../../../core/media/playback_progress_store.dart';
 import '../../../../core/media/qva_video_player_platform.dart';
 import '../../../../core/network/api_providers.dart';
 import '../../../../core/network/endpoints/media_endpoints.dart';
 import '../../../../core/network/endpoints/playback_endpoints.dart';
 import '../../../../core/platform/app_orientation.dart';
+import '../../../../core/platform/desktop_fullscreen.dart';
 import '../../../../core/platform/device_channel.dart';
 import '../../../../core/router/router.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -126,6 +128,16 @@ class PlayableMediaItem {
     );
   }
 
+  /// Clave de la posición guardada en el dispositivo (solo videos: la
+  /// música y los libros no se reanudan a mitad).
+  String? get progressKey => (isAudio || isBook)
+      ? null
+      : PlaybackProgressStore.keyFor(
+          chatId: chatId,
+          msgId: msgId,
+          localPath: localPath,
+        );
+
   String get streamUrl =>
       absoluteMediaUrl(PlaybackEndpoints.watch(chatId, msgId));
 
@@ -159,6 +171,15 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
   /// progreso. En el teléfono sigue sonando en segundo plano como siempre.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.paused &&
+        state != AppLifecycleState.hidden &&
+        state != AppLifecycleState.inactive &&
+        state != AppLifecycleState.detached) {
+      return;
+    }
+    // Al salir o minimizar la app se guarda dónde se quedó: si el sistema
+    // la cierra en segundo plano, al volver se reanuda desde ahí.
+    _saveCurrentProgress();
     if (!DeviceChannel.isTelevision) return;
     if (state != AppLifecycleState.paused &&
         state != AppLifecycleState.hidden) {
@@ -523,12 +544,20 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
     }
 
     try {
-      var startSeconds = item.initialPositionSeconds ?? 0;
+      // 1) Lo guardado en este dispositivo (funciona sin red y con archivos
+      //    descargados); 2) la posición que trae la ficha ("Continuar
+      //    viendo"); 3) la del servidor.
+      var startSeconds =
+          await PlaybackProgressStore.read(item.progressKey) ??
+          item.initialPositionSeconds ??
+          0;
+      if (currentItem != item) return;
       final ref = _ref;
       if (startSeconds <= 0 && ref != null && !item.isOutsideCatalog) {
         startSeconds = await ref
             .read(catalogApiProvider)
             .getProgress(chatId: item.chatId, msgId: item.msgId);
+        if (currentItem != item) return;
       }
 
       final options = VideoPlayerOptions(allowBackgroundPlayback: true);
@@ -546,22 +575,30 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
       await controller.setVolume(_isMuted ? 0 : 1);
 
       final durationSeconds = controller.value.duration.inSeconds.toDouble();
-      if (startSeconds > 5 &&
-          (durationSeconds <= 0 || startSeconds < durationSeconds - 15)) {
-        await controller.seekTo(Duration(seconds: startSeconds.round()));
-      }
+      final resume =
+          startSeconds > PlaybackProgressStore.minResumeSeconds &&
+          (durationSeconds <= 0 ||
+              startSeconds <
+                  durationSeconds - PlaybackProgressStore.endMarginSeconds);
+      final resumeAt = Duration(milliseconds: (startSeconds * 1000).round());
+      if (resume) await controller.seekTo(resumeAt);
 
       controller.addListener(_onControllerUpdate);
       await controller.play();
+      if (resume) unawaited(_ensureResumed(controller, resumeAt));
 
       _loading = false;
       notifyListeners();
       _syncNotification(force: true);
       if (!item.isAudio) unawaited(_watchTracks(controller));
 
-      _progressSaveTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-        _saveCurrentProgress();
-        _syncNotification(force: true);
+      // Cada 5 s en el dispositivo; cada 15 s también en el servidor.
+      var tick = 0;
+      _progressSaveTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+        tick++;
+        final toServer = tick % 3 == 0;
+        _saveCurrentProgress(server: toServer);
+        if (toServer) _syncNotification(force: true);
       });
     } catch (e) {
       _loading = false;
@@ -802,19 +839,43 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
     initCurrentItem();
   }
 
-  void _saveCurrentProgress() {
+  /// Algunos reproductores (libmpv en streaming, sobre todo en escritorio)
+  /// ignoran el salto pedido antes de empezar a sonar y arrancan desde 0:
+  /// se comprueba y, si hace falta, se vuelve a saltar.
+  Future<void> _ensureResumed(
+    VideoPlayerController ctrl,
+    Duration target,
+  ) async {
+    for (var attempt = 0; attempt < 3; attempt++) {
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      if (_controller != ctrl || !ctrl.value.isInitialized) return;
+      final pos = ctrl.value.position;
+      if (pos >= target - const Duration(seconds: 5)) return;
+      // El usuario ya movió la barra: no pisar su elección.
+      if (_seekTarget != null) return;
+      if (ctrl.value.isBuffering && pos > Duration.zero) continue;
+      await ctrl.seekTo(target);
+    }
+  }
+
+  void _saveCurrentProgress({bool server = true}) {
     final ctrl = _controller;
     final item = currentItem;
-    final ref = _ref;
-    if (ctrl == null ||
-        !ctrl.value.isInitialized ||
-        item == null ||
-        ref == null ||
-        item.isOutsideCatalog) {
-      return;
-    }
+    if (ctrl == null || !ctrl.value.isInitialized || item == null) return;
     final pos = ctrl.value.position.inMilliseconds / 1000.0;
     final dur = ctrl.value.duration.inMilliseconds / 1000.0;
+
+    // Copia local: también para descargas y archivos fuera del catálogo.
+    unawaited(
+      PlaybackProgressStore.save(
+        item.progressKey,
+        positionSeconds: pos,
+        durationSeconds: dur > 0 ? dur : null,
+      ),
+    );
+
+    final ref = _ref;
+    if (!server || ref == null || item.isOutsideCatalog) return;
     if (pos <= 3) return;
 
     ref
@@ -1101,6 +1162,12 @@ class _MediaPlayerScreenState extends ConsumerState<MediaPlayerScreen> {
   }
 
   Future<void> _restoreSystemUi() async {
+    // En escritorio: al cerrar el reproductor la ventana sale de pantalla
+    // completa.
+    if (DeviceChannel.isDesktop) {
+      await DesktopFullscreen.set(false);
+      return;
+    }
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     await AppOrientation.set([
       DeviceOrientation.portraitUp,
@@ -1109,6 +1176,15 @@ class _MediaPlayerScreenState extends ConsumerState<MediaPlayerScreen> {
   }
 
   Future<void> _toggleLandscape() async {
+    if (DeviceChannel.isDesktop) {
+      // Windows/Linux/macOS: no hay orientación ni modo inmersivo; se pone
+      // la propia ventana a pantalla completa.
+      final next = !_isLandscape;
+      await DesktopFullscreen.set(next);
+      if (mounted) setState(() => _isLandscape = next);
+      _keyFocus.requestFocus();
+      return;
+    }
     if (_isLandscape) {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       await AppOrientation.set([DeviceOrientation.portraitUp]);
@@ -1147,6 +1223,17 @@ class _MediaPlayerScreenState extends ConsumerState<MediaPlayerScreen> {
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
+    if (DeviceChannel.isDesktop && event is KeyDownEvent) {
+      // Teclado en escritorio: F o F11 alterna pantalla completa; Esc sale.
+      if (key == LogicalKeyboardKey.keyF || key == LogicalKeyboardKey.f11) {
+        _toggleLandscape();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.escape && _isLandscape) {
+        _toggleLandscape();
+        return KeyEventResult.handled;
+      }
+    }
     if (key == LogicalKeyboardKey.mediaPlayPause ||
         key == LogicalKeyboardKey.mediaPlay ||
         key == LogicalKeyboardKey.mediaPause ||
@@ -1539,6 +1626,11 @@ class _MediaPlayerScreenState extends ConsumerState<MediaPlayerScreen> {
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: _toggleControls,
+                    // Doble clic en escritorio: pantalla completa, como en
+                    // cualquier reproductor de PC.
+                    onDoubleTap: DeviceChannel.isDesktop
+                        ? _toggleLandscape
+                        : null,
                     child: Stack(
                       fit: StackFit.expand,
                       children: [

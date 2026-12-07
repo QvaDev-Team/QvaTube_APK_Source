@@ -19,6 +19,7 @@ import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
 import 'core/update/update_providers.dart';
 import 'core/widgets/splash_screen.dart';
+import 'core/platform/desktop_fullscreen.dart';
 import 'features/auth/presentation/providers/auth_controller.dart';
 import 'features/catalog/application/catalog_providers.dart';
 import 'core/theme/season_branding.dart';
@@ -39,6 +40,9 @@ Future<void> main() async {
     QvaVideoPlayerPlatform.registerWith();
   }
   final preferences = await SharedPreferences.getInstance();
+
+  // Escritorio: control de la ventana (pantalla completa del reproductor).
+  await DesktopFullscreen.init();
 
   // Arte de temporada: la última que dijo el servidor (GET /api/season) y su
   // logo/icono guardados; sin eso, el arte incluido en el APK.

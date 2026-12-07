@@ -1,5 +1,10 @@
 # Novedades de QvaTube
 
+## 2.2.7
+- Reanudar donde te quedaste: ahora la posición de tus videos se guarda también en el dispositivo (tanto en línea como descargados y recibidos por Wi-Fi), para seguir justo donde los dejaste sin volver al inicio.
+- Pantalla completa en Windows y Linux: el botón de pantalla completa del reproductor ya expande la ventana (también con doble clic, F, F11 y Esc para salir).
+- Pantalla inicial mejorada: el splash ahora muestra el icono oficial de temporada descargado y cacheado desde el servidor en lugar del icono fijo.
+
 ## 2.2.6
 - Conexión con respaldo automático: si el servidor principal (qvatube.live) falla o no responde, la app cambia sola al servidor alternativo para que puedas seguir viendo contenido sin interrupciones y sin perder tu sesión.
 
