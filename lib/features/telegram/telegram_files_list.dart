@@ -224,6 +224,8 @@ class _TelegramFilesListState extends ConsumerState<TelegramFilesList> {
               style: AppTextStyles.body(fontSize: 13, color: AppColors.danger),
             ),
           )
+        else if (files.isEmpty && !TelegramService.instance.isReady)
+          _note('Conecta tu cuenta de Telegram para ver los archivos del bot.')
         else if (files.isEmpty)
           _note(
             'Todavía no hay archivos. Toca "Descargar" en una película o '

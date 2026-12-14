@@ -498,11 +498,14 @@ class TelegramFiles extends ChangeNotifier {
   }
 
   /// Sin nada guardado en el teléfono y esperando a que Telegram conecte.
-  bool get waitingForConnection =>
-      _files.isEmpty &&
-      !_loading &&
-      _error == null &&
-      !TelegramService.instance.online.value;
+  bool get waitingForConnection {
+    final telegram = TelegramService.instance;
+    return telegram.isReady &&
+        _files.isEmpty &&
+        !_loading &&
+        _error == null &&
+        !telegram.online.value;
+  }
 
   /// Lee el chat del bot [botUsername] y arma la lista de archivos.
   ///

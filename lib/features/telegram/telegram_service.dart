@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -68,6 +69,7 @@ class TelegramService extends ChangeNotifier {
   TdClient? _client;
   StreamSubscription<Map<String, dynamic>>? _sub;
   SharedPreferences? _prefs;
+  bool _connecting = false;
 
   TgStage _stage = TgStage.disconnected;
   double _progress = 0;
@@ -85,6 +87,7 @@ class TelegramService extends ChangeNotifier {
   String? get codeHint => _codeHint;
   TgUser? get user => _user;
   bool get isReady => stage == TgStage.ready;
+  bool get canConnect => isAvailable && _client == null && !_connecting;
 
   /// `true` cuando TDLib está conectado a los servidores de Telegram
   /// (`connectionStateReady`). Al abrir la app puede tardar en conectar
@@ -100,37 +103,40 @@ class TelegramService extends ChangeNotifier {
   Future<void> restore(SharedPreferences prefs) async {
     _prefs = prefs;
     if (!isAvailable || prefs.getBool(_connectedKey) != true) return;
-    if (!await TdLibrary.isInstalled()) return;
-    await _start();
+    await _connect(restore: true);
   }
 
   /// "Conectar Telegram": descarga el componente si hace falta y arranca.
   Future<void> connect(SharedPreferences prefs) async {
     _prefs = prefs;
-    if (!isAvailable || _client != null) return;
-    _error = null;
-    try {
-      if (!await TdLibrary.isInstalled()) {
-        _set(TgStage.installing);
-        await TdLibrary.install(
-          onProgress: (p) {
-            _progress = p;
-            notifyListeners();
-          },
-        );
-      }
-      await _start();
-    } catch (e) {
-      _fail(_describe(e));
-    }
+    await _connect();
   }
 
-  Future<void> _start() async {
-    _set(TgStage.starting);
-    final path = await TdLibrary.install();
-    final client = await TdClient.start(path);
-    _client = client;
-    _sub = client.updates.listen(_onUpdate);
+  Future<void> _connect({bool restore = false}) async {
+    if (!canConnect) return;
+    _connecting = true;
+    _error = null;
+    _progress = 0;
+    try {
+      if (restore && !await TdLibrary.isInstalled()) return;
+      _set(TgStage.starting);
+      final path = await TdLibrary.install(
+        onDownload: () => _set(TgStage.installing),
+        onProgress: (progress) {
+          _progress = progress;
+          notifyListeners();
+        },
+      );
+      _set(TgStage.starting);
+      final client = await TdClient.start(path);
+      _client = client;
+      _sub = client.updates.listen(_onUpdate);
+    } catch (e) {
+      _fail(_describe(e, starting: true));
+    } finally {
+      _connecting = false;
+      notifyListeners();
+    }
   }
 
   Future<void> sendPhone(String phone) => _authStep({
@@ -178,6 +184,10 @@ class TelegramService extends ChangeNotifier {
     }
     if (update['@type'] != 'updateAuthorizationState') return;
     final state = update['authorization_state'] as Map<String, dynamic>;
+    if (_stage == TgStage.error &&
+        state['@type'] != 'authorizationStateClosed') {
+      return;
+    }
     switch (state['@type']) {
       case 'authorizationStateWaitTdlibParameters':
         await _sendParameters();
@@ -201,32 +211,30 @@ class TelegramService extends ChangeNotifier {
           'Esta cuenta necesita un paso que solo se puede hacer en la app de '
           'Telegram. Inicia sesión allí primero y vuelve a intentarlo.',
         );
+        _client?.close();
       case 'authorizationStateClosed':
         online.value = false;
         await _sub?.cancel();
         _sub = null;
         _client = null;
-        if (_stage != TgStage.error) _set(TgStage.disconnected);
+        _set(_stage == TgStage.error ? TgStage.error : TgStage.disconnected);
     }
   }
 
   Future<void> _sendParameters() async {
     final client = _client;
     if (client == null) return;
-    final base = '${await DeviceChannel.cacheDirectory()}/tdlib';
-    // Los archivos van donde el usuario eligió (interna o SD); la base de
-    // datos siempre en la memoria interna.
-    final filesRoot = await DownloadStorage.root();
-    DownloadStorage.telegramRoot = filesRoot;
-    // Lo descargado en la otra ubicación se queda donde está y se sigue
-    // viendo (TDLib solo conoce la carpeta actual).
-    await DownloadStorage.addKnownRoot(filesRoot);
-    await LegacyDownloads.init(
-      currentRoot: filesRoot,
-      otherRoots: await DownloadStorage.knownRoots(),
-    );
-    final info = await PackageInfo.fromPlatform();
     try {
+      final base = '${await DeviceChannel.cacheDirectory()}/tdlib';
+      // La base de datos queda en el almacenamiento interno de la app.
+      final filesRoot = await DownloadStorage.root();
+      DownloadStorage.telegramRoot = filesRoot;
+      await DownloadStorage.addKnownRoot(filesRoot);
+      await LegacyDownloads.init(
+        currentRoot: filesRoot,
+        otherRoots: await DownloadStorage.knownRoots(),
+      );
+      final info = await PackageInfo.fromPlatform();
       await client.send({
         '@type': 'setTdlibParameters',
         'use_test_dc': false,
@@ -245,7 +253,8 @@ class TelegramService extends ChangeNotifier {
         'application_version': info.version,
       });
     } catch (e) {
-      _fail(_describe(e));
+      _fail(_describe(e, starting: true));
+      client.close();
     }
   }
 
@@ -286,7 +295,68 @@ class TelegramService extends ChangeNotifier {
   };
 
   /// Mensajes de error de Telegram en lenguaje claro.
-  static String _describe(Object e) {
+  static String _describe(Object e, {bool starting = false}) {
+    if (e is DioException) {
+      if (e.error case final FileSystemException error) return _describe(error);
+      return switch (e.type) {
+        DioExceptionType.connectionTimeout =>
+          'GitHub tardó demasiado en responder. Vuelve a intentar la descarga.',
+        DioExceptionType.receiveTimeout =>
+          'La descarga del componente de Telegram se quedó sin recibir datos. '
+              'Vuelve a intentarlo.',
+        DioExceptionType.badCertificate =>
+          'No se pudo verificar el certificado de GitHub. Comprueba la fecha y '
+              'la hora del equipo.',
+        DioExceptionType.badResponse => switch (e.response?.statusCode) {
+          404 || 410 =>
+            'El componente de Telegram ya no está disponible en '
+                'GitHub. Actualiza QvaTube.',
+          401 || 403 =>
+            'GitHub rechazó el acceso a la descarga del componente '
+                'de Telegram.',
+          429 =>
+            'GitHub recibió demasiadas solicitudes. Espera unos minutos '
+                'y vuelve a intentarlo.',
+          final int code when code >= 500 =>
+            'GitHub tiene un problema temporal ($code). Inténtalo más tarde.',
+          final int code =>
+            'GitHub devolvió el error $code al descargar el componente.',
+          null =>
+            'GitHub devolvió una respuesta inesperada al descargar el '
+                'componente de Telegram.',
+        },
+        DioExceptionType.connectionError =>
+          'QvaTube no pudo llegar a GitHub para descargar el componente de '
+              'Telegram. Comprueba si github.com abre en tu navegador.',
+        DioExceptionType.cancel => 'Se canceló la descarga del componente.',
+        _ =>
+          'No se pudo completar la descarga del componente de Telegram. '
+              'Vuelve a intentarlo.',
+      };
+    }
+    if (e is FileSystemException) {
+      final code = e.osError?.errorCode;
+      if (Platform.isWindows ? code == 112 || code == 39 : code == 28) {
+        return 'No hay espacio suficiente para preparar Telegram. Libera '
+            'espacio y vuelve a intentarlo.';
+      }
+      if (Platform.isWindows ? code == 5 : code == 13 || code == 1) {
+        return 'QvaTube no tiene permiso para acceder a la carpeta de Telegram. '
+            'Revisa los permisos y vuelve a intentarlo.';
+      }
+      return 'QvaTube no pudo leer o escribir los archivos de Telegram. '
+          'Comprueba que la carpeta de la app esté disponible.';
+    }
+    if (e is TimeoutException) {
+      return starting
+          ? 'El componente de Telegram tardó demasiado en iniciar. Vuelve a '
+                'intentarlo.'
+          : 'Telegram tardó demasiado en responder. Vuelve a intentarlo.';
+    }
+    if (starting && e is ArgumentError) {
+      return 'QvaTube no pudo cargar el componente de Telegram. '
+          'Vuelve a instalar QvaTube.';
+    }
     if (e is TdError) {
       final m = e.message.toUpperCase();
       if (m.contains('PHONE_NUMBER_INVALID')) {
@@ -308,7 +378,11 @@ class TelegramService extends ChangeNotifier {
       return e.message ?? 'No disponible en este dispositivo.';
     }
     if (e is StateError) return e.message;
-    return 'No se pudo conectar con Telegram. Revisa tu conexión.';
+    return starting
+        ? 'QvaTube no pudo iniciar el componente de Telegram. Vuelve a '
+              'intentarlo.'
+        : 'No se pudo completar el inicio de sesión en Telegram. Vuelve a '
+              'intentarlo.';
   }
 
   void _set(TgStage stage) {

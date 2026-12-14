@@ -152,6 +152,24 @@ jobs:
           foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
             if (-not (Test-Path "$src\$dll")) { Copy-Item "$env:WINDIR\System32\$dll" "$src\$dll" }
           }
+          # Empaquetar el mismo TDLib que verifica la app al cargarlo.
+          $manifest = Get-Content -Raw lib/features/telegram/tdlib/td_library.dart
+          $tdVersion = [regex]::Match($manifest, "static const String version = '([^']+)'").Groups[1].Value
+          $tdHash = [regex]::Match($manifest, "Abi\.windowsX64:\s*TdBinary\([\s\S]*?soSha256:\s*'([a-f0-9]{64})'").Groups[1].Value
+          if (-not $tdVersion -or -not $tdHash) { throw 'Faltan los datos de TDLib para Windows' }
+          $tdArchive = "$env:RUNNER_TEMP\tdjson-windows-x64.dll.gz"
+          $tdUrl = "https://github.com/$env:DIST_REPO/releases/download/tdlib-$tdVersion/tdjson-windows-x64.dll.gz"
+          curl.exe --fail --silent --show-error --location --retry 3 --max-time 120 --output $tdArchive $tdUrl
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo descargar TDLib para Windows' }
+          $archiveStream = [IO.File]::OpenRead($tdArchive)
+          try {
+            $gzip = [IO.Compression.GZipStream]::new($archiveStream, [IO.Compression.CompressionMode]::Decompress)
+            $dllStream = [IO.File]::Create("$src\tdjson.dll")
+            try { $gzip.CopyTo($dllStream) } finally { $dllStream.Dispose(); $gzip.Dispose() }
+          } finally { $archiveStream.Dispose() }
+          if ((Get-FileHash "$src\tdjson.dll" -Algorithm SHA256).Hash -ne $tdHash) {
+            throw 'El SHA-256 de tdjson.dll no coincide con el de la app'
+          }
           Compress-Archive -Path "$src\*" -DestinationPath "$out\QvaTube-$env:VERSION-windows-x64-portable.zip"
           if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
             choco install innosetup -y --no-progress | Out-Null
@@ -186,6 +204,26 @@ jobs:
             }
           }
           if ($mal -gt 0) { throw "$mal archivos no se instalaron bien" }
+          Add-Type -Namespace QvaTube -Name NativeLibrary -MemberDefinition @'
+          [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+          public static extern IntPtr LoadLibraryEx(string path, IntPtr file, uint flags);
+          [DllImport("kernel32.dll", ExactSpelling = true)]
+          public static extern IntPtr GetProcAddress(IntPtr library, string name);
+          [DllImport("kernel32.dll")]
+          public static extern bool FreeLibrary(IntPtr library);
+          '@
+          $lib = [QvaTube.NativeLibrary]::LoadLibraryEx("$dir\tdjson.dll", [IntPtr]::Zero, 8)
+          if ($lib -eq [IntPtr]::Zero) {
+            $code = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+            throw "Windows no pudo cargar tdjson.dll desde el instalador (error $code)"
+          }
+          try {
+            foreach ($symbol in 'td_create_client_id', 'td_send', 'td_receive', 'td_execute') {
+              if ([QvaTube.NativeLibrary]::GetProcAddress($lib, $symbol) -eq [IntPtr]::Zero) {
+                throw "Falta la función $symbol en tdjson.dll"
+              }
+            }
+          } finally { [void][QvaTube.NativeLibrary]::FreeLibrary($lib) }
           Write-Host ">> Instalación de prueba correcta en $dir"
       - uses: actions/upload-artifact@v4
         with:

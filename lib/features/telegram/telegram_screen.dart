@@ -377,15 +377,20 @@ class _TelegramScreenState extends ConsumerState<TelegramScreen> {
             'La sesión aparece en Telegram → Ajustes → Dispositivos y la '
             'puedes cerrar cuando quieras.',
           ),
-          _bullet(
-            'La primera vez se descarga el componente de Telegram '
-            '(${mb.toStringAsFixed(1)} MB).',
-          ),
+          if (!Platform.isWindows)
+            _bullet(
+              'La primera vez se descarga el componente de Telegram '
+              '(${mb.toStringAsFixed(1)} MB).',
+            ),
           const SizedBox(height: 20),
           ElevatedButton.icon(
-            onPressed: () => _tg.connect(ref.read(sharedPreferencesProvider)),
+            onPressed: _tg.canConnect
+                ? () => _tg.connect(ref.read(sharedPreferencesProvider))
+                : null,
             icon: const Icon(LucideIcons.link, size: 18),
-            label: const Text('Conectar Telegram'),
+            label: Text(
+              stage == TgStage.error ? 'Reintentar' : 'Conectar Telegram',
+            ),
           ),
           ?errorText,
         ];

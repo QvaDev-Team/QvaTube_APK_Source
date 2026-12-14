@@ -1,5 +1,9 @@
 # Novedades de QvaTube
 
+## 2.3.3
+- El instalador y el ZIP de Windows incluyen el componente de Telegram para que puedas iniciar sesión directamente desde el gestor de descargas.
+- El gestor explica si falló la descarga, el almacenamiento o el inicio de Telegram y deja de mostrar la espera cuando falla la conexión inicial.
+
 ## 2.3.2
 - El indicador de la sección activa encaja por completo en ambos extremos de la barra inferior.
 - Las carátulas se atenúan al acercarse a la cabecera y las hojas de detalle se abren por debajo de los controles.

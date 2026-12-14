@@ -33,8 +33,8 @@ class TdBinary {
   final int gzBytes;
 }
 
-/// TDLib se descarga **bajo demanda** (solo quien conecta Telegram) en vez de
-/// ir dentro del APK: sin comprimir son ~53 MB y la app pesa ~41 MB.
+/// Los paquetes oficiales de Windows incluyen TDLib. En los demás builds se
+/// descarga bajo demanda al conectar Telegram.
 ///
 /// Se publica en la release `tdlib-1.8.65` del repo público y siempre se
 /// comprueba su SHA-256 antes de cargarla: un archivo cambiado o a medias
@@ -103,18 +103,26 @@ abstract final class TdLibrary {
   static Future<File> _soFile(TdBinary bin) async =>
       File('${(await _dir()).path}/libtdjson-${bin.abi}-$version.${bin.ext}');
 
-  /// `true` si la librería ya está descargada y verificada.
+  static File? _bundledFile() {
+    if (!Platform.isWindows) return null;
+    final dir = File(Platform.resolvedExecutable).parent.path;
+    return File('$dir\\tdjson.dll');
+  }
+
+  /// `true` si la librería está incluida en el paquete o en la caché.
   static Future<bool> isInstalled() async {
     final bin = current;
     if (bin == null) return false;
+    if (await _bundledFile()?.exists() ?? false) return true;
     final so = await _soFile(bin);
     if (!await so.exists()) return false;
     return await compute(_sha256File, so.path) == bin.soSha256;
   }
 
   /// Descarga, verifica y descomprime la librería si hace falta. Devuelve la
-  /// ruta del `.so` listo para cargar. [onProgress] recibe de 0 a 1.
+  /// ruta de la librería lista para cargar. [onProgress] recibe de 0 a 1.
   static Future<String> install({
+    void Function()? onDownload,
     void Function(double progress)? onProgress,
     CancelToken? cancelToken,
   }) async {
@@ -124,6 +132,16 @@ abstract final class TdLibrary {
         'Telegram en la app no está disponible en este dispositivo.',
       );
     }
+    final bundled = _bundledFile();
+    if (bundled != null && await bundled.exists()) {
+      if (await compute(_sha256File, bundled.path) != bin.soSha256) {
+        throw StateError(
+          'El componente de Telegram de esta instalación está dañado. '
+          'Vuelve a instalar QvaTube.',
+        );
+      }
+      return bundled.path;
+    }
     final so = await _soFile(bin);
     if (await so.exists() &&
         await compute(_sha256File, so.path) == bin.soSha256) {
@@ -131,17 +149,28 @@ abstract final class TdLibrary {
       return so.path;
     }
 
-    final dir = await _dir();
+    onDownload?.call();
+    final dir = so.parent;
     final gz = File('${dir.path}/libtdjson-${bin.abi}.${bin.ext}.gz.part');
-    await Dio().download(
-      bin.url,
-      gz.path,
-      cancelToken: cancelToken,
-      onReceiveProgress: (received, total) {
-        final t = total > 0 ? total : bin.gzBytes;
-        onProgress?.call((received / t).clamp(0, 0.99));
-      },
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 45),
+      ),
     );
+    try {
+      await dio.download(
+        bin.url,
+        gz.path,
+        cancelToken: cancelToken,
+        onReceiveProgress: (received, total) {
+          final t = total > 0 ? total : bin.gzBytes;
+          onProgress?.call((received / t).clamp(0, 0.99));
+        },
+      );
+    } finally {
+      dio.close();
+    }
     if (await compute(_sha256File, gz.path) != bin.gzSha256) {
       await gz.delete();
       throw StateError(
