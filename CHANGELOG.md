@@ -1,5 +1,9 @@
 # Novedades de QvaTube
 
+## 2.3.2
+- El indicador de la sección activa encaja por completo en ambos extremos de la barra inferior.
+- Las carátulas se atenúan al acercarse a la cabecera y las hojas de detalle se abren por debajo de los controles.
+
 ## 2.3.1
 - Las nueve secciones y las cuatro estadísticas caben en la pantalla del teléfono sin deslizar hacia los lados.
 - El contenido pasa debajo de la cabecera, con un degradado oscuro que mantiene visibles los controles. La selección inferior tiene esquinas redondeadas y la etiqueta cabe dentro.

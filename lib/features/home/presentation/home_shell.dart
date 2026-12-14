@@ -194,19 +194,36 @@ class _FloatingHeader extends StatelessWidget {
     return const AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: RepaintBoundary(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0xFC09080B), Color(0xE609080B), Color(0x0009080B)],
-              stops: [0, 0.48, 1],
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xFF09080B), Color(0xF009080B)],
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [QvaTopBar(), OfflineBanner()],
+              ),
             ),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [QvaTopBar(), OfflineBanner(), SizedBox(height: 10)],
-          ),
+            SizedBox(
+              width: double.infinity,
+              height: 16,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xF009080B), Color(0x0009080B)],
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

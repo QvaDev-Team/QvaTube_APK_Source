@@ -22,25 +22,39 @@ import '../../../telegram/telegram_files.dart';
 import 'media_player_screen.dart';
 import 'report_content_dialog.dart';
 
-/// Modal interactivo de detalle y descarga de contenido (película o serie/anime/novela)
-/// diseñado idéntico a las pantallas de referencia de QvaTube.
+/// Hoja interactiva para consultar y descargar contenido.
 void showContentDetailSheet(BuildContext context, CatalogItem item) {
+  // Desde el catálogo, este margen incluye la cabecera flotante del móvil.
+  final maxHeight =
+      MediaQuery.sizeOf(context).height - MediaQuery.paddingOf(context).top;
   showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     backgroundColor: Colors.transparent,
     barrierColor: AppColors.modalBackdrop,
-    builder: (context) => GlassSurface(
-      radius: const BorderRadius.vertical(top: Radius.circular(AppRadii.lg)),
-      child: _ContentDetailSheet(item: item),
+    builder: (context) => ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: LayoutBuilder(
+        builder: (context, constraints) => GlassSurface(
+          radius: const BorderRadius.vertical(
+            top: Radius.circular(AppRadii.lg),
+          ),
+          child: _ContentDetailSheet(
+            item: item,
+            compact: constraints.maxWidth < 400,
+          ),
+        ),
+      ),
     ),
   );
 }
 
 class _ContentDetailSheet extends ConsumerStatefulWidget {
-  const _ContentDetailSheet({required this.item});
+  const _ContentDetailSheet({required this.item, required this.compact});
 
   final CatalogItem item;
+  final bool compact;
 
   @override
   ConsumerState<_ContentDetailSheet> createState() =>
@@ -1754,7 +1768,8 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
                 ],
                 _HeaderActionChip(
                   icon: Icons.share_outlined,
-                  label: 'Compartir',
+                  label: widget.compact ? null : 'Compartir',
+                  tooltip: widget.compact ? 'Compartir' : null,
                   onTap: () {
                     if (!_sharing) _shareItem();
                   },
@@ -1762,7 +1777,8 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
                 const SizedBox(width: 8),
                 _HeaderActionChip(
                   icon: Icons.flag_outlined,
-                  label: 'Reportar',
+                  label: widget.compact ? null : 'Reportar',
+                  tooltip: widget.compact ? 'Reportar' : null,
                   onTap: () => showReportContentDialog(context, item),
                 ),
               ],

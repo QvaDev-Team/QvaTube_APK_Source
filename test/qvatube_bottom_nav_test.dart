@@ -68,4 +68,39 @@ void main() {
     expect(label.bottom, lessThan(selection.bottom));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('el indicador cabe dentro de las curvas de ambos extremos', (
+    tester,
+  ) async {
+    for (final index in [0, destinations.length - 1]) {
+      await showNav(tester, selected: index, onTap: (_) {});
+
+      final indicator = find.byKey(const Key('nav-selection'));
+      final clip = find.ancestor(
+        of: indicator,
+        matching: find.byType(ClipRRect),
+      );
+      final decoration =
+          tester.widget<DecoratedBox>(indicator).decoration as BoxDecoration;
+      final barRadius = tester
+          .widget<ClipRRect>(clip)
+          .borderRadius
+          .resolve(TextDirection.ltr);
+      final barRect = tester.getRect(clip);
+      final inset = tester.getTopLeft(indicator).dy - barRect.top;
+      final selectionRadius = decoration.borderRadius!.resolve(
+        TextDirection.ltr,
+      );
+
+      final outer = Path()..addRRect(barRadius.toRRect(barRect).deflate(inset));
+      final selection = Path()
+        ..addRRect(selectionRadius.toRRect(tester.getRect(indicator)));
+      final clipped = Path.combine(PathOperation.difference, selection, outer);
+      expect(
+        clipped.getBounds().isEmpty,
+        isTrue,
+        reason: destinations[index].label,
+      );
+    }
+  });
 }

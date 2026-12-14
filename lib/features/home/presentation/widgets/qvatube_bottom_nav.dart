@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
@@ -30,8 +32,7 @@ class QvaBottomNav extends StatelessWidget {
   });
 
   static const _height = 50.0;
-  static const _barRadius = BorderRadius.all(Radius.circular(22));
-  static const _selectionRadius = BorderRadius.all(Radius.circular(12));
+  static const _buttonRadius = BorderRadius.all(Radius.circular(12));
 
   final List<QvaBottomNavItem> items;
   final int currentIndex;
@@ -48,29 +49,36 @@ class QvaBottomNav extends StatelessWidget {
         heightFactor: 1,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 650),
-          child: RepaintBoundary(
-            child: GlassSurface(
-              radius: _barRadius,
-              blur: false,
-              child: SizedBox(
-                height: _height,
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final slot = constraints.maxWidth / items.length;
-                    return Stack(
+          child: SizedBox(
+            height: _height,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final slot = constraints.maxWidth / items.length;
+                final barRadius = math.min(18.0, slot / 2);
+                final inset = math.min(4.0, barRadius);
+                final selectionRadius = BorderRadius.circular(
+                  barRadius - inset,
+                );
+                return RepaintBoundary(
+                  child: GlassSurface(
+                    radius: BorderRadius.circular(barRadius),
+                    blur: false,
+                    child: Stack(
                       children: [
+                        // Las curvas de los extremos comparten centro y
+                        // conservan el mismo margen a lo largo de todo el borde.
                         AnimatedPositionedDirectional(
                           duration: glassMotion(context, 200),
                           curve: Curves.easeOutCubic,
-                          start: slot * currentIndex + 2,
-                          top: 3,
-                          bottom: 3,
-                          width: (slot - 4).clamp(0.0, slot),
+                          start: slot * currentIndex + inset,
+                          top: inset,
+                          bottom: inset,
+                          width: slot - 2 * inset,
                           child: IgnorePointer(
                             child: DecoratedBox(
                               key: const Key('nav-selection'),
                               decoration: GlassSurface.finish(
-                                _selectionRadius,
+                                selectionRadius,
                                 accented: true,
                               ),
                             ),
@@ -90,10 +98,10 @@ class QvaBottomNav extends StatelessWidget {
                           ],
                         ),
                       ],
-                    );
-                  },
-                ),
-              ),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
         ),
@@ -128,10 +136,10 @@ class _NavButton extends StatelessWidget {
         message: label,
         excludeFromSemantics: true,
         child: FocusRing(
-          borderRadius: QvaBottomNav._selectionRadius,
+          borderRadius: QvaBottomNav._buttonRadius,
           child: InkWell(
             onTap: onTap,
-            borderRadius: QvaBottomNav._selectionRadius,
+            borderRadius: QvaBottomNav._buttonRadius,
             child: ExcludeSemantics(
               child: Stack(
                 alignment: Alignment.center,
