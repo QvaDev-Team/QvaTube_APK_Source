@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -162,13 +163,12 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
     return Scaffold(
       extendBody: true,
-      body: Column(
-        children: [
-          const QvaTopBar(),
-          const OfflineBanner(),
-          Expanded(child: navigationShell),
-        ],
+      extendBodyBehindAppBar: true,
+      appBar: const PreferredSize(
+        preferredSize: Size.fromHeight(152),
+        child: _FloatingHeader(),
       ),
+      body: navigationShell,
       bottomNavigationBar: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -179,6 +179,35 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             onTap: _onTap,
           ),
         ],
+      ),
+    );
+  }
+}
+
+// Scaffold comunica al contenido la altura real de la cabecera, incluida la
+// zona de sistema y la franja de conexión si aparece.
+class _FloatingHeader extends StatelessWidget {
+  const _FloatingHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    return const AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: RepaintBoundary(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFC09080B), Color(0xE609080B), Color(0x0009080B)],
+              stops: [0, 0.48, 1],
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [QvaTopBar(), OfflineBanner(), SizedBox(height: 10)],
+          ),
+        ),
       ),
     );
   }

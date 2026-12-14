@@ -380,18 +380,22 @@ class _CatalogTabState extends ConsumerState<CatalogTab> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final targetContext = _jumpTargetKey.currentContext;
       if (targetContext == null) return;
+      final viewport = _scrollController.position.viewportDimension;
+      final itemHeight = targetContext.size?.height ?? 0;
+      final topInset = MediaQuery.paddingOf(context).top;
+      final room = viewport - itemHeight;
       Scrollable.ensureVisible(
         targetContext,
         duration: const Duration(milliseconds: 220),
         curve: Curves.easeOut,
-        alignment: 0.08,
+        alignment: room > 0 ? (topInset / room + 0.08).clamp(0.0, 1.0) : 0,
       );
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final insets = MediaQuery.paddingOf(context);
     final showAzIndex = _sort == 'alpha' && _letters.isNotEmpty;
     final allowGenreFilter = widget.allowGenreFilter && !_isMusic;
     // Popular no tiene orden ni géneros: sin esto quedaba una tarjeta vacía.
@@ -401,12 +405,14 @@ class _CatalogTabState extends ConsumerState<CatalogTab> {
     return Stack(
       children: [
         RefreshIndicator(
+          edgeOffset: insets.top,
           color: AppColors.accent,
           backgroundColor: AppColors.surface,
           onRefresh: () => _load(reset: true),
           child: CustomScrollView(
             controller: _scrollController,
             slivers: [
+              SliverToBoxAdapter(child: SizedBox(height: insets.top)),
               SliverToBoxAdapter(
                 child: Padding(
                   key: _headerKey,
@@ -520,15 +526,15 @@ class _CatalogTabState extends ConsumerState<CatalogTab> {
                     ),
                   ),
                 ),
-              SliverToBoxAdapter(child: SizedBox(height: bottomInset)),
+              SliverToBoxAdapter(child: SizedBox(height: insets.bottom)),
             ],
           ),
         ),
         if (showAzIndex)
           Positioned(
             right: 0,
-            top: _headerHeight + 8,
-            bottom: 36 + bottomInset,
+            top: insets.top + _headerHeight + 8,
+            bottom: 36 + insets.bottom,
             child: _AzIndex(
               available: {
                 for (final entry in _letters) entry.letter.toUpperCase(),

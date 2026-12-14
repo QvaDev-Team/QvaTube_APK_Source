@@ -36,33 +36,36 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('permite desplazar y pulsar el último destino en móvil', (
+  testWidgets('los nueve destinos caben y se pueden pulsar en 320 dp', (
     tester,
   ) async {
     int? tapped;
     await showNav(tester, selected: 0, onTap: (index) => tapped = index);
 
-    final books = find.byTooltip('Libros, 12 novedades');
-    expect(books.hitTestable(), findsNothing);
-    await tester.drag(
-      find.byType(SingleChildScrollView),
-      const Offset(-160, 0),
-    );
-    await tester.pumpAndSettle();
-
-    expect(books.hitTestable(), findsOneWidget);
-    expect(tester.getSize(books).width, greaterThanOrEqualTo(48));
-    await tester.tap(books);
-    expect(tapped, 8);
+    expect(find.byType(Scrollable), findsNothing);
+    for (final (index, item) in destinations.indexed) {
+      final label = item.badgeCount > 0
+          ? '${item.label}, ${item.badgeCount} novedades'
+          : item.label;
+      final button = find.byTooltip(label).hitTestable();
+      expect(button, findsOneWidget);
+      expect(tester.getSize(button).height, greaterThanOrEqualTo(48));
+      await tester.tap(button);
+      expect(tapped, index);
+    }
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('muestra el destino activo al abrir una sección por enlace', (
+  testWidgets('la etiqueta larga queda dentro del indicador activo', (
     tester,
   ) async {
-    await showNav(tester, selected: 8, onTap: (_) {});
+    await showNav(tester, selected: 3, onTap: (_) {});
 
-    expect(find.text('Libros').hitTestable(), findsOneWidget);
+    final selection = tester.getRect(find.byKey(const Key('nav-selection')));
+    final label = tester.getRect(find.text('Películas').hitTestable());
+    expect(label.left, greaterThanOrEqualTo(selection.left));
+    expect(label.right, lessThanOrEqualTo(selection.right));
+    expect(label.bottom, lessThan(selection.bottom));
     expect(tester.takeException(), isNull);
   });
 }

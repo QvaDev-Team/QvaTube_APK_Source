@@ -12,6 +12,7 @@ class AppBadge extends StatelessWidget {
     required this.count,
     this.haloColor = AppColors.background,
     this.maxCount = 9,
+    this.compact = false,
   });
 
   /// Número a mostrar. Muestra cero notificaciones como badge oculto
@@ -23,23 +24,24 @@ class AppBadge extends StatelessWidget {
 
   /// A partir de este valor se muestra "{maxCount}+".
   final int maxCount;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      constraints: const BoxConstraints(minWidth: 16),
-      height: 16,
-      padding: const EdgeInsets.symmetric(horizontal: 4),
+      constraints: BoxConstraints(minWidth: compact ? 12 : 16),
+      height: compact ? 12 : 16,
+      padding: EdgeInsets.symmetric(horizontal: compact ? 2 : 4),
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: AppColors.accent,
         borderRadius: BorderRadius.circular(AppRadii.pill),
-        border: Border.all(color: haloColor, width: 2),
+        border: Border.all(color: haloColor, width: compact ? 1 : 2),
       ),
       child: Text(
         count > maxCount ? '$maxCount+' : '$count',
         style: AppTextStyles.mono(
-          fontSize: 9,
+          fontSize: compact ? 8 : 9,
           fontWeight: FontWeight.w700,
           color: AppColors.accentInk,
         ),

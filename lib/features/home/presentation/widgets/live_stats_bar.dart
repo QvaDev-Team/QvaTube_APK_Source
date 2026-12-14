@@ -3,129 +3,150 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text.dart';
+import '../../../../core/utils/compact_number.dart';
 import '../../../../core/widgets/glass_surface.dart';
 import '../../../catalog/application/catalog_providers.dart';
 
-/// Barra o cápsula horizontal de estadísticas en tiempo real (spec de la imagen):
-/// 🔴 {N} conectados   ▶ {N}/{Total} viendo   ✨ {N} nuevo hoy   📥 {N} hoy
+/// Cápsula con las cuatro estadísticas visibles en el ancho disponible.
 class LiveStatsBar extends ConsumerWidget {
   const LiveStatsBar({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final statsAsync = ref.watch(siteStatsProvider);
+    if (statsAsync.hasError && !statsAsync.hasValue) {
+      return const SizedBox.shrink();
+    }
 
-    return statsAsync.when(
-      loading: () => _buildContent(
-        online: null,
-        watchingNow: null,
-        watchingCap: null,
-        newToday: null,
-        downloadsToday: null,
-      ),
-      error: (_, _) => const SizedBox.shrink(),
-      data: (stats) => _buildContent(
-        online: stats.onlineNow ?? 0,
-        watchingNow: stats.watchingNow ?? 0,
-        watchingCap: stats.watchingCapacity ?? 20,
-        newToday: stats.newToday ?? 0,
-        downloadsToday: stats.activityToday ?? stats.totalDownloads ?? 0,
-      ),
-    );
-  }
-
-  Widget _buildContent({
-    required int? online,
-    required int? watchingNow,
-    required int? watchingCap,
-    required int? newToday,
-    required int? downloadsToday,
-  }) {
-    final stats = [
+    final stats = statsAsync.value;
+    final online = stats == null ? null : stats.onlineNow ?? 0;
+    final watching = stats == null ? null : stats.watchingNow ?? 0;
+    final capacity = stats?.watchingCapacity ?? 20;
+    final newToday = stats == null ? null : stats.newToday ?? 0;
+    final activity = stats == null
+        ? null
+        : stats.activityToday ?? stats.totalDownloads ?? 0;
+    final values = [
       (
-        Icons.local_fire_department_rounded,
-        online?.toString() ?? '–',
-        'conectados',
+        icon: Icons.local_fire_department_rounded,
+        value: _number(online),
+        description: '${online ?? '–'} conectados',
+        label: 'conectados',
+        flex: 28,
       ),
       (
-        Icons.play_arrow_rounded,
-        watchingNow == null ? '–/–' : '$watchingNow/${watchingCap ?? 20}',
-        'viendo',
+        icon: Icons.play_arrow_rounded,
+        value:
+            '${_number(watching)}/${watching == null ? '–' : _number(capacity)}',
+        description:
+            '${watching ?? '–'}/${watching == null ? '–' : capacity} viendo',
+        label: 'viendo',
+        flex: 26,
       ),
-      (Icons.star_rounded, newToday?.toString() ?? '–', 'nuevo hoy'),
-      (Icons.favorite_rounded, downloadsToday?.toString() ?? '–', 'hoy'),
+      (
+        icon: Icons.star_rounded,
+        value: _number(newToday),
+        description: '${newToday ?? '–'} nuevo hoy',
+        label: 'nuevo hoy',
+        flex: 27,
+      ),
+      (
+        icon: Icons.favorite_rounded,
+        value: _number(activity),
+        description: '${activity ?? '–'} hoy',
+        label: 'hoy',
+        flex: 19,
+      ),
     ];
-    return GlassSurface(
-      radius: BorderRadius.circular(AppRadii.pill),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var i = 0; i < stats.length; i++) ...[
-              if (i > 0)
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 8),
-                  child: SizedBox(
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 460),
+      child: GlassSurface(
+        radius: BorderRadius.circular(AppRadii.pill),
+        blur: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
+          child: Row(
+            children: [
+              for (var i = 0; i < values.length; i++) ...[
+                if (i > 0)
+                  const SizedBox(
                     height: 12,
                     width: 1,
                     child: ColoredBox(color: Color(0x50F6BDC5)),
                   ),
+                Expanded(
+                  flex: values[i].flex,
+                  child: _StatPill(
+                    icon: values[i].icon,
+                    value: values[i].value,
+                    description: values[i].description,
+                    label: values[i].label,
+                  ),
                 ),
-              _StatPill(
-                icon: Icon(
-                  stats[i].$1,
-                  size: 14,
-                  color: const Color(0xFFFF635C),
-                ),
-                value: stats[i].$2,
-                label: stats[i].$3,
-              ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
   }
+
+  String _number(int? value) =>
+      value == null ? '–' : formatCompactNumber(value);
 }
 
 class _StatPill extends StatelessWidget {
   const _StatPill({
     required this.icon,
     required this.value,
+    required this.description,
     required this.label,
   });
 
-  final Widget icon;
+  final IconData icon;
   final String value;
+  final String description;
   final String label;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        icon,
-        const SizedBox(width: 4),
-        Text(
-          value,
-          style: AppTextStyles.mono(
-            fontSize: 10.5,
-            fontWeight: FontWeight.w700,
-            color: const Color(0xFFE5E7EB),
+    return Tooltip(
+      message: description,
+      child: ExcludeSemantics(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 3),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 12, color: const Color(0xFFFF635C)),
+                const SizedBox(width: 3),
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: '$value ',
+                        style: const TextStyle(
+                          color: AppColors.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      TextSpan(text: label),
+                    ],
+                  ),
+                  maxLines: 1,
+                  style: AppTextStyles.body(
+                    fontSize: 10.5,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-        const SizedBox(width: 3.5),
-        Text(
-          label,
-          style: AppTextStyles.body(
-            fontSize: 10.5,
-            color: const Color(0xFF9CA3AF),
-          ),
-        ),
-      ],
+      ),
     );
   }
 }

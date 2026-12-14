@@ -1,5 +1,10 @@
 # Novedades de QvaTube
 
+## 2.3.1
+- Las nueve secciones y las cuatro estadísticas caben en la pantalla del teléfono sin deslizar hacia los lados.
+- El contenido pasa debajo de la cabecera, con un degradado oscuro que mantiene visibles los controles. La selección inferior tiene esquinas redondeadas y la etiqueta cabe dentro.
+- Las barras y el minirreproductor conservan sus reflejos con menos capas de desenfoque durante el desplazamiento.
+
 ## 2.3.0
 - QvaTube estrena un diseño de cristal oscuro con reflejos rojos, superficies redondeadas y transiciones suaves.
 - La navegación inferior ahora flota sobre el catálogo. En escritorio y Google TV, el menú lateral conserva el foco visible para teclado y mando.

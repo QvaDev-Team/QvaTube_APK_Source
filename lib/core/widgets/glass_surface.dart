@@ -83,7 +83,7 @@ class GlassAction extends StatefulWidget {
     this.focusNode,
     this.diameter = 40,
     this.accented = false,
-    this.blur = true,
+    this.blur = false,
   });
 
   final String label;

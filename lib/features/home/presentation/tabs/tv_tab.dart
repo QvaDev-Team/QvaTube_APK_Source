@@ -62,12 +62,13 @@ class _TvTabState extends ConsumerState<TvTab> {
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final insets = MediaQuery.paddingOf(context);
     final channelsAsync = ref.watch(tvChannelsProvider);
     final viewersMap =
         ref.watch(tvViewersProvider).value ?? const <String, int>{};
 
     return RefreshIndicator(
+      edgeOffset: insets.top,
       color: AppColors.accent,
       backgroundColor: AppColors.surface,
       onRefresh: () async {
@@ -76,15 +77,23 @@ class _TvTabState extends ConsumerState<TvTab> {
         await ref.read(tvChannelsProvider.future);
       },
       child: channelsAsync.when(
-        loading: () => const Center(
-          child: CircularProgressIndicator(color: AppColors.accent),
+        loading: () => Padding(
+          padding: EdgeInsets.only(top: insets.top, bottom: insets.bottom),
+          child: const Center(
+            child: CircularProgressIndicator(color: AppColors.accent),
+          ),
         ),
         error: (error, _) {
           final message = error is ApiException
               ? error.message
               : 'No se pudieron cargar los canales de TV y radio.';
           return ListView(
-            padding: EdgeInsets.fromLTRB(24, 24, 24, 24 + bottomInset),
+            padding: EdgeInsets.fromLTRB(
+              24,
+              24 + insets.top,
+              24,
+              24 + insets.bottom,
+            ),
             children: [
               const SizedBox(height: 60),
               const Icon(
@@ -153,6 +162,7 @@ class _TvTabState extends ConsumerState<TvTab> {
 
           return CustomScrollView(
             slivers: [
+              SliverToBoxAdapter(child: SizedBox(height: insets.top)),
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
@@ -162,6 +172,10 @@ class _TvTabState extends ConsumerState<TvTab> {
                       // Buscador de canales
                       TextField(
                         controller: _searchController,
+                        scrollPadding: EdgeInsets.only(
+                          top: insets.top + 20,
+                          bottom: 20,
+                        ),
                         onChanged: (value) =>
                             setState(() => _searchQuery = value),
                         style: AppTextStyles.body(fontSize: 13.5),
@@ -311,7 +325,7 @@ class _TvTabState extends ConsumerState<TvTab> {
                     ),
                   ),
                 ],
-              SliverToBoxAdapter(child: SizedBox(height: 28 + bottomInset)),
+              SliverToBoxAdapter(child: SizedBox(height: 28 + insets.bottom)),
             ],
           );
         },

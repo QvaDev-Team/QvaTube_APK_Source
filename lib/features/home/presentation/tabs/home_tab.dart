@@ -61,7 +61,9 @@ class HomeTab extends ConsumerWidget {
     final recommendations = ref.watch(recommendationsProvider);
     final genreRows = ref.watch(homeGenresProvider);
 
+    final insets = MediaQuery.paddingOf(context);
     return RefreshIndicator(
+      edgeOffset: insets.top,
       color: AppColors.accent,
       backgroundColor: AppColors.surface,
       onRefresh: () async {
@@ -75,9 +77,9 @@ class HomeTab extends ConsumerWidget {
       child: ListView(
         padding: EdgeInsets.fromLTRB(
           16,
+          16 + insets.top,
           16,
-          16,
-          28 + MediaQuery.paddingOf(context).bottom,
+          28 + insets.bottom,
         ),
         children: [
           // En escritorio la cabecera no se estira a todo el ancho.

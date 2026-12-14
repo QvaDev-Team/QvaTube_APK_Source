@@ -41,7 +41,15 @@ void main() {
           notificationsProvider.overrideWith(
             (_) async => (items: <NotificationItem>[], unread: unread),
           ),
-          siteStatsProvider.overrideWith((_) async => const SiteStats()),
+          siteStatsProvider.overrideWith(
+            (_) async => const SiteStats(
+              onlineNow: 12345,
+              watchingNow: 5,
+              watchingCapacity: 20,
+              newToday: 3210,
+              activityToday: 151,
+            ),
+          ),
         ],
         child: MaterialApp.router(routerConfig: router),
       ),
@@ -81,5 +89,22 @@ void main() {
 
     expect(find.byTooltip('Notificaciones').hitTestable(), findsOneWidget);
     expect(find.byType(AppBadge), findsNothing);
+  });
+
+  testWidgets('las cuatro estadísticas caben sin desplazamiento en 320 dp', (
+    tester,
+  ) async {
+    await showTopBar(tester, unread: 0);
+
+    expect(find.byType(Scrollable), findsNothing);
+    for (final label in [
+      '12345 conectados',
+      '5/20 viendo',
+      '3210 nuevo hoy',
+      '151 hoy',
+    ]) {
+      expect(find.byTooltip(label).hitTestable(), findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
   });
 }

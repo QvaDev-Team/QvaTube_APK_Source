@@ -37,6 +37,7 @@ class QvaSideNav extends StatelessWidget {
       child: SizedBox(
         width: compact ? 62 : 200,
         child: GlassSurface(
+          blur: false,
           child: ListView(
             padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 7),
             children: [

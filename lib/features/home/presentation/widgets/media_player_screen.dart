@@ -974,6 +974,7 @@ class MiniMediaPlayerBar extends ConsumerWidget {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 650),
               child: GlassSurface(
+                blur: false,
                 child: InkWell(
                   onTap: () => openMediaPlayer(
                     context,
@@ -1973,7 +1974,6 @@ class _MediaPlayerScreenState extends ConsumerState<MediaPlayerScreen> {
                     _scheduleHideControls();
                   },
                   label: 'Retroceder 10 segundos',
-                  blur: false,
                   child: const Icon(Icons.replay_10, size: 26),
                 ),
                 const SizedBox(width: 18),
@@ -1983,6 +1983,7 @@ class _MediaPlayerScreenState extends ConsumerState<MediaPlayerScreen> {
                   onPressed: _playPause,
                   diameter: 64,
                   accented: true,
+                  blur: true,
                   child: ctrl.value.isBuffering
                       ? const SizedBox.square(
                           dimension: 28,
@@ -2004,7 +2005,6 @@ class _MediaPlayerScreenState extends ConsumerState<MediaPlayerScreen> {
                     _scheduleHideControls();
                   },
                   label: 'Avanzar 10 segundos',
-                  blur: false,
                   child: const Icon(Icons.forward_10, size: 26),
                 ),
                 const SizedBox(width: 8),

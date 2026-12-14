@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
@@ -22,8 +20,8 @@ class QvaBottomNavItem {
   final int badgeCount;
 }
 
-/// Cápsula flotante con una selección deslizante y destinos de 48 dp.
-class QvaBottomNav extends StatefulWidget {
+/// Cápsula flotante que reparte las secciones en todo el ancho disponible.
+class QvaBottomNav extends StatelessWidget {
   const QvaBottomNav({
     super.key,
     required this.items,
@@ -31,116 +29,70 @@ class QvaBottomNav extends StatefulWidget {
     required this.onTap,
   });
 
+  static const _height = 50.0;
+  static const _barRadius = BorderRadius.all(Radius.circular(22));
+  static const _selectionRadius = BorderRadius.all(Radius.circular(12));
+
   final List<QvaBottomNavItem> items;
   final int currentIndex;
   final ValueChanged<int> onTap;
 
   @override
-  State<QvaBottomNav> createState() => _QvaBottomNavState();
-}
-
-class _QvaBottomNavState extends State<QvaBottomNav> {
-  static const _height = 58.0;
-  static const _radius = BorderRadius.all(Radius.circular(29));
-  final _destinationKeys = <int, GlobalKey>{};
-
-  @override
-  void initState() {
-    super.initState();
-    _revealSelection(animate: false);
-  }
-
-  @override
-  void didUpdateWidget(covariant QvaBottomNav oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.currentIndex != widget.currentIndex) _revealSelection();
-  }
-
-  void _revealSelection({bool animate = true}) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final target = _destinationKeys[widget.currentIndex]?.currentContext;
-      if (!mounted || target == null) return;
-      Scrollable.ensureVisible(
-        target,
-        alignment: 0.5,
-        duration: animate ? glassMotion(context, 240) : Duration.zero,
-        curve: Curves.easeOutCubic,
-      );
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
-    if (widget.items.isEmpty) return const SizedBox.shrink();
+    if (items.isEmpty) return const SizedBox.shrink();
 
     return SafeArea(
       top: false,
-      minimum: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+      minimum: const EdgeInsets.fromLTRB(8, 4, 8, 8),
       child: Center(
         heightFactor: 1,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 650),
-          child: GlassSurface(
-            radius: _radius,
-            child: SizedBox(
-              height: _height,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final slot = math.max(
-                    48.0,
-                    constraints.maxWidth / widget.items.length,
-                  );
-                  return SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Stack(
-                      alignment: Alignment.center,
+          child: RepaintBoundary(
+            child: GlassSurface(
+              radius: _barRadius,
+              blur: false,
+              child: SizedBox(
+                height: _height,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final slot = constraints.maxWidth / items.length;
+                    return Stack(
                       children: [
                         AnimatedPositionedDirectional(
-                          duration: glassMotion(context, 240),
+                          duration: glassMotion(context, 200),
                           curve: Curves.easeOutCubic,
-                          start: slot * widget.currentIndex + 3,
-                          top: 4,
-                          bottom: 4,
-                          width: slot - 6,
+                          start: slot * currentIndex + 2,
+                          top: 3,
+                          bottom: 3,
+                          width: (slot - 4).clamp(0.0, slot),
                           child: IgnorePointer(
                             child: DecoratedBox(
-                              decoration:
-                                  GlassSurface.finish(
-                                    _radius,
-                                    accented: true,
-                                  ).copyWith(
-                                    boxShadow: const [
-                                      BoxShadow(
-                                        color: Color(0x48FF2940),
-                                        blurRadius: 10,
-                                      ),
-                                    ],
-                                  ),
+                              key: const Key('nav-selection'),
+                              decoration: GlassSurface.finish(
+                                _selectionRadius,
+                                accented: true,
+                              ),
                             ),
                           ),
                         ),
                         Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            for (var i = 0; i < widget.items.length; i++)
-                              SizedBox(
-                                width: slot,
-                                height: _height,
+                            for (var i = 0; i < items.length; i++)
+                              Expanded(
                                 child: _NavButton(
-                                  key: _destinationKeys.putIfAbsent(
-                                    i,
-                                    GlobalKey.new,
-                                  ),
-                                  item: widget.items[i],
-                                  isActive: i == widget.currentIndex,
-                                  onTap: () => widget.onTap(i),
+                                  item: items[i],
+                                  isActive: i == currentIndex,
+                                  onTap: () => onTap(i),
                                 ),
                               ),
                           ],
                         ),
                       ],
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
             ),
           ),
@@ -154,7 +106,6 @@ class _NavButton extends StatelessWidget {
   const _NavButton({
     required this.item,
     required this.isActive,
-    super.key,
     required this.onTap,
   });
 
@@ -168,7 +119,6 @@ class _NavButton extends StatelessWidget {
     final label = item.badgeCount > 0
         ? '${item.label}, ${item.badgeCount} novedades'
         : item.label;
-    final duration = glassMotion(context, 180);
 
     return Semantics(
       button: true,
@@ -178,53 +128,53 @@ class _NavButton extends StatelessWidget {
         message: label,
         excludeFromSemantics: true,
         child: FocusRing(
-          borderRadius: BorderRadius.circular(23),
+          borderRadius: QvaBottomNav._selectionRadius,
           child: InkWell(
             onTap: onTap,
-            borderRadius: BorderRadius.circular(23),
+            borderRadius: QvaBottomNav._selectionRadius,
             child: ExcludeSemantics(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+              child: Stack(
+                alignment: Alignment.center,
                 children: [
-                  Stack(
-                    clipBehavior: Clip.none,
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      AnimatedScale(
-                        scale: isActive ? 1.08 : 1,
-                        duration: duration,
-                        child: Icon(
-                          isActive ? item.activeIcon ?? item.icon : item.icon,
-                          color: color,
-                          size: 22,
-                        ),
+                      Icon(
+                        isActive ? item.activeIcon ?? item.icon : item.icon,
+                        color: color,
+                        size: 19,
                       ),
-                      if (item.badgeCount > 0)
-                        PositionedDirectional(
-                          end: -9,
-                          top: -5,
-                          child: AppBadge(count: item.badgeCount, maxCount: 99),
+                      if (isActive)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(4, 2, 4, 0),
+                          child: SizedBox(
+                            height: 12,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                item.label,
+                                maxLines: 1,
+                                style: AppTextStyles.body(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: color,
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                     ],
                   ),
-                  AnimatedSize(
-                    duration: duration,
-                    curve: Curves.easeOut,
-                    child: isActive
-                        ? Padding(
-                            padding: const EdgeInsets.fromLTRB(4, 3, 4, 0),
-                            child: Text(
-                              item.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTextStyles.body(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                color: color,
-                              ),
-                            ),
-                          )
-                        : const SizedBox.shrink(),
-                  ),
+                  if (item.badgeCount > 0)
+                    PositionedDirectional(
+                      end: 2,
+                      top: 4,
+                      child: AppBadge(
+                        count: item.badgeCount,
+                        maxCount: 99,
+                        compact: true,
+                      ),
+                    ),
                 ],
               ),
             ),
