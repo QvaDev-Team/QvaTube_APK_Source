@@ -16,14 +16,9 @@ import 'badge_count.dart';
 import 'downloads_ring_button.dart';
 import 'live_stats_bar.dart';
 
-/// Barra superior de la app (spec §6.1).
-///
-/// Logo de QvaTube a la izquierda; a la derecha buscador, descargas (con
-/// aro de progreso) y avatar del usuario, que despliega el menú de cuenta.
+/// Búsqueda y descargas a la izquierda, con notificaciones y cuenta a la derecha.
 class QvaTopBar extends ConsumerWidget {
-  const QvaTopBar({super.key, this.showSearch = true});
-
-  final bool showSearch;
+  const QvaTopBar({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -42,47 +37,25 @@ class QvaTopBar extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Flexible(child: const AppLogo(height: 30)),
-                const SizedBox(width: 6),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (showSearch)
-                      GlassAction(
-                        label: 'Buscar',
-                        onPressed: () => context.push('/buscar'),
-                        child: const Icon(LucideIcons.search, size: 20),
-                      ),
-                    const DownloadsRingButton(),
-                    if (authState.isAuthenticated)
-                      GlassAction(
-                        label: unread > 0
-                            ? 'Notificaciones, $unread sin leer'
-                            : 'Notificaciones',
-                        onPressed: () => context.push('/cuenta/notificaciones'),
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            const Icon(LucideIcons.bell, size: 20),
-                            if (unread > 0)
-                              PositionedDirectional(
-                                top: -5,
-                                end: -7,
-                                child: ExcludeSemantics(
-                                  child: AppBadge(count: unread),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    _UserAvatar(
-                      label: user?.initials ?? 'Q',
-                      imageUrl: absoluteMediaUrl(user?.avatarUrl),
-                      onTap: () => showAccountMenuSheet(context, ref),
-                    ),
-                  ],
+                GlassAction(
+                  label: 'Buscar',
+                  onPressed: () => context.push('/buscar'),
+                  child: const Icon(LucideIcons.search, size: 20),
+                ),
+                const DownloadsRingButton(),
+                const Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6),
+                    child: Center(child: AppLogo(height: 30)),
+                  ),
+                ),
+                if (authState.isAuthenticated)
+                  _NotificationsButton(unread: unread),
+                _UserAvatar(
+                  label: user?.initials ?? 'Q',
+                  imageUrl: absoluteMediaUrl(user?.avatarUrl),
+                  onTap: () => showAccountMenuSheet(context, ref),
                 ),
               ],
             ),
@@ -91,6 +64,37 @@ class QvaTopBar extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _NotificationsButton extends StatelessWidget {
+  const _NotificationsButton({required this.unread});
+
+  final int unread;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        GlassAction(
+          label: unread > 0
+              ? 'Notificaciones, $unread sin leer'
+              : 'Notificaciones',
+          onPressed: () => context.push('/cuenta/notificaciones'),
+          child: const Icon(LucideIcons.bell, size: 20),
+        ),
+        if (unread > 0)
+          PositionedDirectional(
+            top: 0,
+            end: 0,
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: AppBadge(count: unread, maxCount: 99),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
