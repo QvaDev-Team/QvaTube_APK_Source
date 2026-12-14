@@ -7,6 +7,7 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/platform/device_channel.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text.dart';
+import '../../../../core/widgets/glass_surface.dart';
 import '../../../catalog/application/catalog_providers.dart';
 
 /// Hoja para sugerir contenido (`POST /api/suggest-content`).
@@ -16,12 +17,12 @@ Future<void> showSuggestContentSheet(BuildContext context, WidgetRef ref) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: AppColors.surface,
+    backgroundColor: Colors.transparent,
     barrierColor: AppColors.modalBackdrop,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadii.lg)),
+    builder: (context) => GlassSurface(
+      radius: const BorderRadius.vertical(top: Radius.circular(AppRadii.lg)),
+      child: const _SuggestContentSheet(),
     ),
-    builder: (context) => const _SuggestContentSheet(),
   );
 }
 

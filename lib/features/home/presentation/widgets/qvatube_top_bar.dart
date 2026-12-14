@@ -1,18 +1,18 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:qvatube_apk/features/home/presentation/widgets/badge_count.dart';
+import 'package:lucide_flutter/lucide_flutter.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text.dart';
 import '../../../../core/widgets/app_cached_image.dart';
 import '../../../../core/widgets/app_logo.dart';
+import '../../../../core/widgets/glass_surface.dart';
 import '../../../auth/presentation/providers/auth_controller.dart';
 import '../../../catalog/application/catalog_providers.dart';
 import '../../../catalog/domain/catalog_models.dart';
 import 'account_menu_sheet.dart';
+import 'badge_count.dart';
 import 'downloads_ring_button.dart';
 import 'live_stats_bar.dart';
 
@@ -34,63 +34,61 @@ class QvaTopBar extends ConsumerWidget {
         ? ref.watch(notificationsProvider).value?.unread ?? 0
         : 0;
 
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-        child: Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              colors: [Color(0xF20A0A0B), Color(0xE60A0A0B)],
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-            ),
-            border: Border(bottom: BorderSide(color: AppColors.borderSoft)),
-          ),
-          child: SafeArea(
-            bottom: false,
-            child: Padding(
-              // El dibujo del logo empieza ~25 dp del borde (16 de margen +
-              // el espacio transparente de la imagen): el avatar queda a la
-              // misma distancia del borde derecho.
-              padding: const EdgeInsets.fromLTRB(16, 8, 25, 8),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      const AppLogo(height: 26),
-                      const Spacer(),
-                      if (showSearch)
-                        IconButton(
-                          onPressed: () => context.push('/buscar'),
-                          tooltip: 'Buscar',
-                          icon: const Icon(Icons.search),
-                          style: IconButton.styleFrom(
-                            foregroundColor: AppColors.textSecondary,
-                          ),
-                        ),
-                      const SizedBox(width: 6),
-                      const DownloadsRingButton(),
-                      const SizedBox(width: 12),
-                      _UserAvatar(
-                        label: user?.initials ?? 'Q',
-                        imageUrl: absoluteMediaUrl(user?.avatarUrl),
-                        unreadCount: unread,
-                        onTap: () => showAccountMenuSheet(context, ref),
+    return SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 12, 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(child: const AppLogo(height: 30)),
+                const SizedBox(width: 6),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (showSearch)
+                      GlassAction(
+                        label: 'Buscar',
+                        onPressed: () => context.push('/buscar'),
+                        child: const Icon(LucideIcons.search, size: 20),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  const Center(
-                    child: Padding(
-                      padding: EdgeInsets.zero,
-                      child: LiveStatsBar(),
+                    const DownloadsRingButton(),
+                    if (authState.isAuthenticated)
+                      GlassAction(
+                        label: unread > 0
+                            ? 'Notificaciones, $unread sin leer'
+                            : 'Notificaciones',
+                        onPressed: () => context.push('/cuenta/notificaciones'),
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            const Icon(LucideIcons.bell, size: 20),
+                            if (unread > 0)
+                              PositionedDirectional(
+                                top: -5,
+                                end: -7,
+                                child: ExcludeSemantics(
+                                  child: AppBadge(count: unread),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    _UserAvatar(
+                      label: user?.initials ?? 'Q',
+                      imageUrl: absoluteMediaUrl(user?.avatarUrl),
+                      onTap: () => showAccountMenuSheet(context, ref),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                ),
+              ],
             ),
-          ),
+            const SizedBox(height: 8),
+            const LiveStatsBar(),
+          ],
         ),
       ),
     );
@@ -98,56 +96,32 @@ class QvaTopBar extends ConsumerWidget {
 }
 
 class _UserAvatar extends StatelessWidget {
-  const _UserAvatar({
-    required this.label,
-    required this.onTap,
-    this.imageUrl,
-    this.unreadCount = 0,
-  });
+  const _UserAvatar({required this.label, required this.onTap, this.imageUrl});
 
   final String label;
   final String? imageUrl;
-  final int unreadCount;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final url = imageUrl;
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        InkWell(
-          key: const Key('user-avatar'),
-          onTap: onTap,
-          customBorder: const CircleBorder(),
-          child: Container(
-            width: 36,
-            height: 36,
-            clipBehavior: Clip.antiAlias,
-            decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: AppColors.accentGradient,
-            ),
-            child: (url != null && url.isNotEmpty)
-                ? AppCachedImage(
-                    imageUrl: url,
-                    fit: BoxFit.cover,
-                    placeholder: _initials(label),
-                    errorWidget: _initials(label),
-                  )
-                : _initials(label),
-          ),
+    return GlassAction(
+      key: const Key('user-avatar'),
+      label: 'Abrir menú de cuenta',
+      onPressed: onTap,
+      child: ClipOval(
+        child: SizedBox.square(
+          dimension: 36,
+          child: (url != null && url.isNotEmpty)
+              ? AppCachedImage(
+                  imageUrl: url,
+                  fit: BoxFit.cover,
+                  placeholder: _initials(label),
+                  errorWidget: _initials(label),
+                )
+              : _initials(label),
         ),
-        if (unreadCount > 0)
-          Positioned(
-            right: -2,
-            top: -2,
-            child: AppBadge(
-              count: unreadCount,
-              haloColor: AppColors.background,
-            ),
-          ),
-      ],
+      ),
     );
   }
 
@@ -158,7 +132,7 @@ class _UserAvatar extends StatelessWidget {
         style: AppTextStyles.body(
           fontSize: 13,
           fontWeight: FontWeight.w800,
-          color: AppColors.accentInk,
+          color: AppColors.textPrimary,
         ),
       ),
     );

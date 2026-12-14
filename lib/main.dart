@@ -15,7 +15,7 @@ import 'core/platform/device_channel.dart';
 import 'core/push/push_service.dart';
 import 'core/router/router.dart';
 import 'core/storage/app_preferences.dart';
-import 'core/theme/app_colors.dart';
+import 'core/widgets/glass_surface.dart';
 import 'core/theme/app_theme.dart';
 import 'core/update/update_providers.dart';
 import 'core/widgets/splash_screen.dart';
@@ -264,8 +264,7 @@ class _QvaTubeAppState extends ConsumerState<QvaTubeApp>
               maxScaleFactor: 1.2,
             ),
           ),
-          child: ColoredBox(
-            color: AppColors.background,
+          child: GlassBackdrop(
             child: Stack(
               fit: StackFit.expand,
               children: [

@@ -9,6 +9,7 @@ import '../../../../core/config/app_config.dart';
 import '../../../../core/platform/device_channel.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text.dart';
+import '../../../../core/widgets/glass_surface.dart';
 import '../../../../core/widgets/app_cached_image.dart';
 import '../../../auth/presentation/providers/auth_controller.dart';
 import '../../../catalog/domain/catalog_models.dart';
@@ -18,13 +19,13 @@ import '../../../telegram/telegram_service.dart';
 Future<void> showAccountMenuSheet(BuildContext context, WidgetRef ref) {
   return showModalBottomSheet<void>(
     context: context,
-    backgroundColor: AppColors.surface,
+    backgroundColor: Colors.transparent,
     barrierColor: AppColors.modalBackdrop,
     isScrollControlled: true,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadii.lg)),
+    builder: (context) => GlassSurface(
+      radius: const BorderRadius.vertical(top: Radius.circular(AppRadii.lg)),
+      child: const _AccountMenuSheet(),
     ),
-    builder: (context) => const _AccountMenuSheet(),
   );
 }
 

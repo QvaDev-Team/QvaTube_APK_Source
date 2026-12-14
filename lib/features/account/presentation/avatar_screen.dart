@@ -21,7 +21,7 @@ class AvatarScreen extends ConsumerWidget {
     final avatarUrl = absoluteMediaUrl(user?.avatarUrl);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         leading: IconButton(
           onPressed: () => Navigator.of(context).maybePop(),

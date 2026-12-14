@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text.dart';
 import '../../../../core/widgets/focus_ring.dart';
+import '../../../../core/widgets/glass_surface.dart';
 import 'badge_count.dart';
 import 'qvatube_bottom_nav.dart';
 
@@ -31,27 +32,28 @@ class QvaSideNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: compact ? 76 : 216,
-      decoration: const BoxDecoration(
-        color: Color(0xF20A0A0B),
-        border: Border(right: BorderSide(color: AppColors.borderSoft)),
-      ),
-      child: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
-        children: [
-          for (var i = 0; i < items.length; i++)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: _SideNavButton(
-                item: items[i],
-                selected: i == currentIndex,
-                compact: compact,
-                onTap: () => onTap(i),
-                focusNode: focusNodes?[i],
-              ),
-            ),
-        ],
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 4, 8),
+      child: SizedBox(
+        width: compact ? 62 : 200,
+        child: GlassSurface(
+          child: ListView(
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 7),
+            children: [
+              for (var i = 0; i < items.length; i++)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: _SideNavButton(
+                    item: items[i],
+                    selected: i == currentIndex,
+                    compact: compact,
+                    onTap: () => onTap(i),
+                    focusNode: focusNodes?[i],
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -83,11 +85,11 @@ class _SideNavButtonState extends State<_SideNavButton> {
   Widget build(BuildContext context) {
     final item = widget.item;
     final selected = widget.selected;
-    final color = selected ? AppColors.accent : AppColors.textSecondary;
+    final color = selected ? const Color(0xFFFFA09A) : AppColors.textSecondary;
     final icon = Icon(
       selected ? (item.activeIcon ?? item.icon) : item.icon,
       size: 22,
-      color: selected || _hover ? color : AppColors.textSecondary,
+      color: color,
     );
     // Badge de estrenos en la esquina superior derecha del icono.
     final iconWithBadge = item.badgeCount > 0
@@ -118,28 +120,20 @@ class _SideNavButtonState extends State<_SideNavButton> {
           focusColor: Colors.transparent,
           splashColor: AppColors.accent.withValues(alpha: 0.12),
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            height: 46,
+            duration: glassMotion(context, 180),
+            height: 48,
             padding: EdgeInsets.symmetric(horizontal: widget.compact ? 0 : 14),
             decoration: BoxDecoration(
-              color: selected
-                  ? AppColors.accentSoft
-                  : _hover
-                  ? AppColors.surfaceSecondary
-                  : Colors.transparent,
+              color: _hover ? const Color(0x26FFFFFF) : Colors.transparent,
+              gradient: selected
+                  ? GlassSurface.finish(
+                      BorderRadius.circular(AppRadii.md),
+                      accented: true,
+                    ).gradient
+                  : null,
               borderRadius: BorderRadius.circular(AppRadii.md),
-              border: Border.all(
-                color: selected
-                    ? AppColors.accent.withValues(alpha: 0.7)
-                    : Colors.transparent,
-              ),
-              boxShadow: selected
-                  ? [
-                      BoxShadow(
-                        color: AppColors.accent.withValues(alpha: 0.25),
-                        blurRadius: 16,
-                      ),
-                    ]
+              border: selected
+                  ? Border.all(color: const Color(0xB0FF655E))
                   : null,
             ),
             child: widget.compact

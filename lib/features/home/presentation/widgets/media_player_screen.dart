@@ -24,7 +24,7 @@ import '../../../../core/router/router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text.dart';
 import '../../../../core/widgets/app_cached_image.dart';
-import '../../../../core/widgets/focus_ring.dart';
+import '../../../../core/widgets/glass_surface.dart';
 import '../../../catalog/application/catalog_providers.dart';
 import '../../../catalog/domain/catalog_models.dart';
 
@@ -967,116 +967,126 @@ class MiniMediaPlayerBar extends ConsumerWidget {
         final dur = initialized ? ctrl.value.duration.inMilliseconds : 0;
         final progress = dur > 0 ? (pos / dur).clamp(0.0, 1.0) : 0.0;
 
-        return Material(
-          color: AppColors.surfaceSecondary,
-          child: InkWell(
-            onTap: () => openMediaPlayer(
-              context,
-              playlist: session.playlist,
-              initialIndex: session.currentIndex,
-            ),
-            child: Container(
-              decoration: const BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: AppColors.border, width: 1),
-                ),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (initialized && dur > 0)
-                    LinearProgressIndicator(
-                      value: progress,
-                      minHeight: 2,
-                      backgroundColor: Colors.white12,
-                      color: AppColors.accent,
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-                    child: Row(
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(6),
-                          child: SizedBox(
-                            width: 40,
-                            height: 40,
-                            child: item.buildArtwork(iconSize: 20),
-                          ),
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 650),
+              child: GlassSurface(
+                child: InkWell(
+                  onTap: () => openMediaPlayer(
+                    context,
+                    playlist: session.playlist,
+                    initialIndex: session.currentIndex,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (initialized && dur > 0)
+                        LinearProgressIndicator(
+                          value: progress,
+                          minHeight: 2,
+                          backgroundColor: Colors.white12,
+                          color: AppColors.accent,
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                item.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTextStyles.body(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+                        child: Row(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: SizedBox(
+                                width: 40,
+                                height: 40,
+                                child: item.buildArtwork(iconSize: 20),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    item.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTextStyles.body(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  if (item.subtitle != null &&
+                                      item.subtitle!.isNotEmpty)
+                                    Text(
+                                      item.subtitle!,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTextStyles.body(
+                                        fontSize: 11,
+                                        color: AppColors.textMuted,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            if (session.hasPrevious)
+                              IconButton(
+                                onPressed: () => session.changeItem(
+                                  session.currentIndex - 1,
+                                ),
+                                tooltip: 'Anterior',
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(
+                                  Icons.skip_previous,
+                                  color: Colors.white,
+                                  size: 22,
                                 ),
                               ),
-                              if (item.subtitle != null &&
-                                  item.subtitle!.isNotEmpty)
-                                Text(
-                                  item.subtitle!,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppTextStyles.body(
-                                    fontSize: 11,
-                                    color: AppColors.textMuted,
-                                  ),
+                            IconButton(
+                              onPressed: session.playPause,
+                              tooltip: session.isPlaying
+                                  ? 'Pausar'
+                                  : 'Reproducir',
+                              visualDensity: VisualDensity.compact,
+                              icon: Icon(
+                                session.isPlaying
+                                    ? Icons.pause
+                                    : Icons.play_arrow,
+                                color: AppColors.accent,
+                                size: 26,
+                              ),
+                            ),
+                            if (session.hasNext)
+                              IconButton(
+                                onPressed: () => session.changeItem(
+                                  session.currentIndex + 1,
                                 ),
-                            ],
-                          ),
-                        ),
-                        if (session.hasPrevious)
-                          IconButton(
-                            onPressed: () =>
-                                session.changeItem(session.currentIndex - 1),
-                            visualDensity: VisualDensity.compact,
-                            icon: const Icon(
-                              Icons.skip_previous,
-                              color: Colors.white,
-                              size: 22,
+                                tooltip: 'Siguiente',
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(
+                                  Icons.skip_next,
+                                  color: Colors.white,
+                                  size: 22,
+                                ),
+                              ),
+                            IconButton(
+                              onPressed: session.stopAndClose,
+                              visualDensity: VisualDensity.compact,
+                              tooltip: 'Detener reproducción',
+                              icon: const Icon(
+                                Icons.close,
+                                color: AppColors.textMuted,
+                                size: 20,
+                              ),
                             ),
-                          ),
-                        IconButton(
-                          onPressed: session.playPause,
-                          visualDensity: VisualDensity.compact,
-                          icon: Icon(
-                            session.isPlaying ? Icons.pause : Icons.play_arrow,
-                            color: AppColors.accent,
-                            size: 26,
-                          ),
+                          ],
                         ),
-                        if (session.hasNext)
-                          IconButton(
-                            onPressed: () =>
-                                session.changeItem(session.currentIndex + 1),
-                            visualDensity: VisualDensity.compact,
-                            icon: const Icon(
-                              Icons.skip_next,
-                              color: Colors.white,
-                              size: 22,
-                            ),
-                          ),
-                        IconButton(
-                          onPressed: session.stopAndClose,
-                          visualDensity: VisualDensity.compact,
-                          tooltip: 'Detener reproducción',
-                          icon: const Icon(
-                            Icons.close,
-                            color: AppColors.textMuted,
-                            size: 20,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),
@@ -1957,59 +1967,45 @@ class _MediaPlayerScreenState extends ConsumerState<MediaPlayerScreen> {
                     icon: const Icon(Icons.skip_previous),
                   ),
                 const SizedBox(width: 8),
-                IconButton(
+                GlassAction(
                   onPressed: () {
                     _session.seekRelative(-10);
                     _scheduleHideControls();
                   },
-                  iconSize: 34,
-                  color: Colors.white,
-                  icon: const Icon(Icons.replay_10),
+                  label: 'Retroceder 10 segundos',
+                  blur: false,
+                  child: const Icon(Icons.replay_10, size: 26),
                 ),
                 const SizedBox(width: 18),
-                // InkWell (no GestureDetector): así el botón también se
-                // enfoca y se pulsa con el mando de la tele.
-                FocusRing(
-                  borderRadius: BorderRadius.circular(32),
-                  child: InkWell(
-                    focusNode: _playFocus,
-                    onTap: _playPause,
-                    customBorder: const CircleBorder(),
-                    child: Container(
-                      width: 64,
-                      height: 64,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: AppColors.accent,
-                        boxShadow: AppColors.playGlow,
-                      ),
-                      child: ctrl.value.isBuffering
-                          ? const Padding(
-                              padding: EdgeInsets.all(18),
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.5,
-                                color: Colors.white,
-                              ),
-                            )
-                          : Icon(
-                              ctrl.value.isPlaying
-                                  ? Icons.pause
-                                  : Icons.play_arrow,
-                              color: Colors.white,
-                              size: 36,
-                            ),
-                    ),
-                  ),
+                GlassAction(
+                  focusNode: _playFocus,
+                  label: ctrl.value.isPlaying ? 'Pausar' : 'Reproducir',
+                  onPressed: _playPause,
+                  diameter: 64,
+                  accented: true,
+                  child: ctrl.value.isBuffering
+                      ? const SizedBox.square(
+                          dimension: 28,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.5,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Icon(
+                          ctrl.value.isPlaying ? Icons.pause : Icons.play_arrow,
+                          color: Colors.white,
+                          size: 36,
+                        ),
                 ),
                 const SizedBox(width: 18),
-                IconButton(
+                GlassAction(
                   onPressed: () {
                     _session.seekRelative(10);
                     _scheduleHideControls();
                   },
-                  iconSize: 34,
-                  color: Colors.white,
-                  icon: const Icon(Icons.forward_10),
+                  label: 'Avanzar 10 segundos',
+                  blur: false,
+                  child: const Icon(Icons.forward_10, size: 26),
                 ),
                 const SizedBox(width: 8),
                 if (_session.hasNext)

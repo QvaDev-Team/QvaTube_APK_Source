@@ -5,12 +5,9 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text.dart';
 import '../../../../core/widgets/focus_ring.dart';
+import '../../../../core/widgets/glass_surface.dart';
+import 'badge_count.dart';
 
-const double _navBarHeight = 66;
-const double _navLabelGap = 4;
-const double _navLabelHeight = 13;
-
-/// Ítem de la barra de navegación inferior.
 class QvaBottomNavItem {
   const QvaBottomNavItem({
     required this.label,
@@ -25,11 +22,7 @@ class QvaBottomNavItem {
   final int badgeCount;
 }
 
-/// Barra de navegación inferior de QvaTube (spec §6.2).
-///
-/// - Píldora deslizante de 50x34px con fondo `accentSoft` y borde accent.
-/// - Glow respiratorio detrás de la pestaña activa.
-/// - La etiqueta de la pestaña activa se muestra debajo del icono.
+/// Cápsula flotante con una selección deslizante y destinos de 48 dp.
 class QvaBottomNav extends StatefulWidget {
   const QvaBottomNav({
     super.key,
@@ -46,141 +39,109 @@ class QvaBottomNav extends StatefulWidget {
   State<QvaBottomNav> createState() => _QvaBottomNavState();
 }
 
-class _QvaBottomNavState extends State<QvaBottomNav>
-    with TickerProviderStateMixin {
-  // Tamaño máximo de la píldora activa. El tamaño real se calcula en el
-  // layout: nunca puede pasar del ancho de la casilla, así el óvalo no se
-  // sale ni se pisa con los vecinos (ni en el primer ni en el último icono).
-  static const double _maxPillWidth = 50;
-  static const double _maxPillHeight = 34;
-  static const double _pillWidthFactor = 0.78;
-  static const double _pillHeightFactor = 0.72;
-
-  late final AnimationController _glowController = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 2600),
-  )..repeat(reverse: true);
-
-  late final AnimationController _slideController = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 280),
-  );
-
-  late double _pillCenter;
+class _QvaBottomNavState extends State<QvaBottomNav> {
+  static const _height = 58.0;
+  static const _radius = BorderRadius.all(Radius.circular(29));
+  final _destinationKeys = <int, GlobalKey>{};
 
   @override
   void initState() {
     super.initState();
-    _pillCenter = widget.currentIndex.toDouble();
-    _slideController.addListener(() {
-      final begin = _pillCenter;
-      final end = widget.currentIndex.toDouble();
-      setState(() {
-        _pillCenter = begin + (end - begin) * _slideController.value;
-      });
-    });
+    _revealSelection(animate: false);
   }
 
   @override
   void didUpdateWidget(covariant QvaBottomNav oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.currentIndex != oldWidget.currentIndex) {
-      _slideController.forward(from: 0);
-    }
+    if (oldWidget.currentIndex != widget.currentIndex) _revealSelection();
   }
 
-  @override
-  void dispose() {
-    _glowController.dispose();
-    _slideController.dispose();
-    super.dispose();
+  void _revealSelection({bool animate = true}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _destinationKeys[widget.currentIndex]?.currentContext;
+      if (!mounted || target == null) return;
+      Scrollable.ensureVisible(
+        target,
+        alignment: 0.5,
+        duration: animate ? glassMotion(context, 240) : Duration.zero,
+        curve: Curves.easeOutCubic,
+      );
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final count = widget.items.length;
+    if (widget.items.isEmpty) return const SizedBox.shrink();
 
-    return Container(
-      decoration: const BoxDecoration(
-        color: Color(0xF20A0A0B),
-        border: Border(top: BorderSide(color: AppColors.borderSoft)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: _navBarHeight,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final slot = constraints.maxWidth / count;
-                final pillWidth = math.min(
-                  _maxPillWidth,
-                  slot * _pillWidthFactor,
-                );
-                final pillHeight = math.min(
-                  _maxPillHeight,
-                  slot * _pillHeightFactor,
-                );
-                final pillRadius = pillHeight / 2;
-                final pillTop =
-                    (_navBarHeight -
-                        (pillHeight + _navLabelGap + _navLabelHeight)) /
-                    2;
-                return Stack(
-                  alignment: Alignment.topCenter,
-                  children: [
-                    // Píldora deslizante con glow respiratorio.
-                    AnimatedBuilder(
-                      animation: _glowController,
-                      builder: (context, child) {
-                        final opacity = 0.22 + (_glowController.value * 0.20);
-                        return Positioned(
-                          left: slot * _pillCenter + (slot - pillWidth) / 2,
-                          top: pillTop,
-                          child: Container(
-                            width: pillWidth,
-                            height: pillHeight,
-                            decoration: BoxDecoration(
-                              color: AppColors.accentSoft,
-                              // Radio = alto/2 → óvalo perfecto.
-                              borderRadius: BorderRadius.circular(pillRadius),
-                              border: Border.all(
-                                color: AppColors.accent.withValues(alpha: 0.6),
-                              ),
-                              boxShadow: [
-                                // Halo interior suave (no se corta en los
-                                // extremos de la barra).
-                                BoxShadow(
-                                  color: AppColors.accent.withValues(
-                                    alpha: opacity,
-                                  ),
-                                  blurRadius: 8,
-                                  spreadRadius: 0,
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                    Row(
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+      child: Center(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 650),
+          child: GlassSurface(
+            radius: _radius,
+            child: SizedBox(
+              height: _height,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final slot = math.max(
+                    48.0,
+                    constraints.maxWidth / widget.items.length,
+                  );
+                  return SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Stack(
+                      alignment: Alignment.center,
                       children: [
-                        for (var index = 0; index < count; index++)
-                          Expanded(
-                            child: _NavButton(
-                              item: widget.items[index],
-                              isActive: index == widget.currentIndex,
-                              pillWidth: pillWidth,
-                              pillHeight: pillHeight,
-                              onTap: () => widget.onTap(index),
+                        AnimatedPositionedDirectional(
+                          duration: glassMotion(context, 240),
+                          curve: Curves.easeOutCubic,
+                          start: slot * widget.currentIndex + 3,
+                          top: 4,
+                          bottom: 4,
+                          width: slot - 6,
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration:
+                                  GlassSurface.finish(
+                                    _radius,
+                                    accented: true,
+                                  ).copyWith(
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Color(0x48FF2940),
+                                        blurRadius: 10,
+                                      ),
+                                    ],
+                                  ),
                             ),
                           ),
+                        ),
+                        Row(
+                          children: [
+                            for (var i = 0; i < widget.items.length; i++)
+                              SizedBox(
+                                width: slot,
+                                height: _height,
+                                child: _NavButton(
+                                  key: _destinationKeys.putIfAbsent(
+                                    i,
+                                    GlobalKey.new,
+                                  ),
+                                  item: widget.items[i],
+                                  isActive: i == widget.currentIndex,
+                                  onTap: () => widget.onTap(i),
+                                ),
+                              ),
+                          ],
+                        ),
                       ],
                     ),
-                  ],
-                );
-              },
+                  );
+                },
+              ),
             ),
           ),
         ),
@@ -193,98 +154,80 @@ class _NavButton extends StatelessWidget {
   const _NavButton({
     required this.item,
     required this.isActive,
+    super.key,
     required this.onTap,
-    required this.pillWidth,
-    required this.pillHeight,
   });
 
   final QvaBottomNavItem item;
   final bool isActive;
   final VoidCallback onTap;
-  final double pillWidth;
-  final double pillHeight;
 
   @override
   Widget build(BuildContext context) {
-    final color = isActive ? AppColors.accent : AppColors.textMuted;
+    final color = isActive ? const Color(0xFFFFA09A) : AppColors.textSecondary;
+    final label = item.badgeCount > 0
+        ? '${item.label}, ${item.badgeCount} novedades'
+        : item.label;
+    final duration = glassMotion(context, 180);
 
-    return FocusRing(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadii.md),
-        child: SizedBox(
-          height: _navBarHeight,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              SizedBox(
-                width: pillWidth,
-                height: pillHeight,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  alignment: Alignment.center,
-                  children: [
-                    AnimatedScale(
-                      scale: isActive ? 1.12 : 1,
-                      duration: const Duration(milliseconds: 200),
-                      child: Icon(
-                        isActive ? (item.activeIcon ?? item.icon) : item.icon,
-                        size: 22,
-                        color: color,
-                      ),
-                    ),
-                    if (item.badgeCount > 0)
-                      Positioned(
-                        right: 0,
-                        top: 0,
-                        child: Container(
-                          constraints: const BoxConstraints(minWidth: 13),
-                          height: 13,
-                          padding: const EdgeInsets.symmetric(horizontal: 3),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: AppColors.accent,
-                            borderRadius: BorderRadius.circular(AppRadii.pill),
-                            // Borde del color de fondo para despegarlo del icono.
-                            border: Border.all(
-                              color: AppColors.background,
-                              width: 1.5,
-                            ),
-                          ),
-                          child: Text(
-                            item.badgeCount > 99 ? '99+' : '${item.badgeCount}',
-                            style: AppTextStyles.mono(
-                              fontSize: 8,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.accentInk,
-                            ).copyWith(height: 1),
-                          ),
+    return Semantics(
+      button: true,
+      selected: isActive,
+      label: label,
+      child: Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: FocusRing(
+          borderRadius: BorderRadius.circular(23),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(23),
+            child: ExcludeSemantics(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      AnimatedScale(
+                        scale: isActive ? 1.08 : 1,
+                        duration: duration,
+                        child: Icon(
+                          isActive ? item.activeIcon ?? item.icon : item.icon,
+                          color: color,
+                          size: 22,
                         ),
                       ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: _navLabelGap),
-              SizedBox(
-                height: _navLabelHeight,
-                child: AnimatedOpacity(
-                  opacity: isActive ? 1 : 0,
-                  duration: const Duration(milliseconds: 200),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      item.label,
-                      maxLines: 1,
-                      style: AppTextStyles.body(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w600,
-                        color: color,
-                      ),
-                    ),
+                      if (item.badgeCount > 0)
+                        PositionedDirectional(
+                          end: -9,
+                          top: -5,
+                          child: AppBadge(count: item.badgeCount, maxCount: 99),
+                        ),
+                    ],
                   ),
-                ),
+                  AnimatedSize(
+                    duration: duration,
+                    curve: Curves.easeOut,
+                    child: isActive
+                        ? Padding(
+                            padding: const EdgeInsets.fromLTRB(4, 3, 4, 0),
+                            child: Text(
+                              item.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.body(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: color,
+                              ),
+                            ),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

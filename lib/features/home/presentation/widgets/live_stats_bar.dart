@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text.dart';
+import '../../../../core/widgets/glass_surface.dart';
 import '../../../catalog/application/catalog_providers.dart';
 
 /// Barra o cápsula horizontal de estadísticas en tiempo real (spec de la imagen):
@@ -39,71 +41,50 @@ class LiveStatsBar extends ConsumerWidget {
     required int? newToday,
     required int? downloadsToday,
   }) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      physics: const BouncingScrollPhysics(),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // 🔴 {N} conectados
-          _StatPill(
-            icon: Container(
-              width: 7,
-              height: 7,
-              decoration: const BoxDecoration(
-                shape: BoxShape.circle,
-                color: Color(0xFFFF3D1A),
-                boxShadow: [
-                  BoxShadow(
-                    color: Color(0x99FF3D1A),
-                    blurRadius: 5,
-                    spreadRadius: 1,
+    final stats = [
+      (
+        Icons.local_fire_department_rounded,
+        online?.toString() ?? '–',
+        'conectados',
+      ),
+      (
+        Icons.play_arrow_rounded,
+        watchingNow == null ? '–/–' : '$watchingNow/${watchingCap ?? 20}',
+        'viendo',
+      ),
+      (Icons.star_rounded, newToday?.toString() ?? '–', 'nuevo hoy'),
+      (Icons.favorite_rounded, downloadsToday?.toString() ?? '–', 'hoy'),
+    ];
+    return GlassSurface(
+      radius: BorderRadius.circular(AppRadii.pill),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < stats.length; i++) ...[
+              if (i > 0)
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 8),
+                  child: SizedBox(
+                    height: 12,
+                    width: 1,
+                    child: ColoredBox(color: Color(0x50F6BDC5)),
                   ),
-                ],
+                ),
+              _StatPill(
+                icon: Icon(
+                  stats[i].$1,
+                  size: 14,
+                  color: const Color(0xFFFF635C),
+                ),
+                value: stats[i].$2,
+                label: stats[i].$3,
               ),
-            ),
-            value: online != null ? '$online' : '-',
-            label: 'conectados',
-          ),
-          const SizedBox(width: 10),
-
-          // ▶ {N}/{Cap} viendo
-          _StatPill(
-            icon: const Icon(
-              Icons.play_arrow,
-              size: 11,
-              color: Color(0xFFFF3D1A),
-            ),
-            value: watchingNow != null
-                ? '$watchingNow/${watchingCap ?? 20}'
-                : '-/-',
-            label: 'viendo',
-          ),
-          const SizedBox(width: 10),
-
-          // ✨ {N} nuevo hoy
-          _StatPill(
-            icon: const Icon(
-              Icons.auto_awesome,
-              size: 10,
-              color: Color(0xFFFF3D1A),
-            ),
-            value: newToday != null ? '$newToday' : '-',
-            label: 'nuevo hoy',
-          ),
-          const SizedBox(width: 10),
-
-          // 📥 {N} hoy
-          _StatPill(
-            icon: const Icon(
-              Icons.arrow_downward,
-              size: 10,
-              color: Color(0xFFFF3D1A),
-            ),
-            value: downloadsToday != null ? '$downloadsToday' : '-',
-            label: 'hoy',
-          ),
-        ],
+            ],
+          ],
+        ),
       ),
     );
   }

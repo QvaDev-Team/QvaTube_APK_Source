@@ -62,6 +62,7 @@ class _TvTabState extends ConsumerState<TvTab> {
 
   @override
   Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     final channelsAsync = ref.watch(tvChannelsProvider);
     final viewersMap =
         ref.watch(tvViewersProvider).value ?? const <String, int>{};
@@ -83,7 +84,7 @@ class _TvTabState extends ConsumerState<TvTab> {
               ? error.message
               : 'No se pudieron cargar los canales de TV y radio.';
           return ListView(
-            padding: const EdgeInsets.all(24),
+            padding: EdgeInsets.fromLTRB(24, 24, 24, 24 + bottomInset),
             children: [
               const SizedBox(height: 60),
               const Icon(
@@ -310,7 +311,7 @@ class _TvTabState extends ConsumerState<TvTab> {
                     ),
                   ),
                 ],
-              const SliverToBoxAdapter(child: SizedBox(height: 28)),
+              SliverToBoxAdapter(child: SizedBox(height: 28 + bottomInset)),
             ],
           );
         },

@@ -11,6 +11,7 @@ import '../../../../core/network/endpoints/media_endpoints.dart';
 import '../../../../core/platform/device_channel.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text.dart';
+import '../../../../core/widgets/glass_surface.dart';
 import '../../../../core/widgets/app_cached_image.dart';
 import '../../../auth/presentation/providers/auth_controller.dart';
 import '../../../catalog/application/catalog_providers.dart';
@@ -27,12 +28,12 @@ void showContentDetailSheet(BuildContext context, CatalogItem item) {
   showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: const Color(0xFF0D0E11),
+    backgroundColor: Colors.transparent,
     barrierColor: AppColors.modalBackdrop,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadii.lg)),
+    builder: (context) => GlassSurface(
+      radius: const BorderRadius.vertical(top: Radius.circular(AppRadii.lg)),
+      child: _ContentDetailSheet(item: item),
     ),
-    builder: (context) => _ContentDetailSheet(item: item),
   );
 }
 

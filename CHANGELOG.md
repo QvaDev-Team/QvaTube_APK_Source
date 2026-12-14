@@ -1,5 +1,10 @@
 # Novedades de QvaTube
 
+## 2.3.0
+- QvaTube estrena un diseño de cristal oscuro con reflejos rojos, superficies redondeadas y transiciones suaves.
+- La navegación inferior ahora flota sobre el catálogo. En escritorio y Google TV, el menú lateral conserva el foco visible para teclado y mando.
+- Accede a búsqueda, descargas, notificaciones y cuenta desde botones circulares. El minirreproductor y las hojas de contenido también adoptan el nuevo diseño.
+
 ## 2.2.7
 - Reanudar donde te quedaste: ahora la posición de tus videos se guarda también en el dispositivo (tanto en línea como descargados y recibidos por Wi-Fi), para seguir justo donde los dejaste sin volver al inicio.
 - Pantalla completa en Windows y Linux: el botón de pantalla completa del reproductor ya expande la ventana (también con doble clic, F, F11 y Esc para salir).

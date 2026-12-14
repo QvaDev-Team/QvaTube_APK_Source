@@ -9,11 +9,14 @@ abstract final class AppTheme {
   const AppTheme._();
 
   static ThemeData get dark {
-    final base = ThemeData.dark();
+    final base = ThemeData.dark(useMaterial3: true);
+    final pill = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(AppRadii.pill),
+    );
 
     return base.copyWith(
       brightness: Brightness.dark,
-      scaffoldBackgroundColor: AppColors.background,
+      scaffoldBackgroundColor: Colors.transparent,
       canvasColor: AppColors.surface,
       cardColor: AppColors.surface,
       dividerColor: AppColors.border,
@@ -106,24 +109,24 @@ abstract final class AppTheme {
             fontWeight: FontWeight.w800,
             fontSize: 13.5,
           ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadii.md),
-          ),
+          shape: pill,
           padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 18),
           elevation: 0,
         ),
       ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(shape: pill),
+      ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: AppColors.textPrimary,
+          backgroundColor: const Color(0x642D2430),
           side: const BorderSide(color: AppColors.border),
           textStyle: AppTextStyles.body(
             fontWeight: FontWeight.w700,
             fontSize: 13.5,
           ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadii.md),
-          ),
+          shape: pill,
           padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 18),
         ),
       ),
@@ -135,6 +138,20 @@ abstract final class AppTheme {
             fontSize: 13,
           ),
         ),
+      ),
+      cardTheme: CardThemeData(
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.lg),
+          side: const BorderSide(color: AppColors.border),
+        ),
+      ),
+      floatingActionButtonTheme: const FloatingActionButtonThemeData(
+        shape: CircleBorder(side: BorderSide(color: Color(0xB0FF655E))),
+        backgroundColor: Color(0xEB42111B),
+        foregroundColor: AppColors.textPrimary,
+        elevation: 6,
       ),
       dividerTheme: const DividerThemeData(
         color: AppColors.border,
@@ -174,6 +191,8 @@ abstract final class AppTheme {
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
+        scrolledUnderElevation: 0,
+        iconTheme: const IconThemeData(color: AppColors.textPrimary),
         systemOverlayStyle: SystemUiOverlayStyle.light,
         titleTextStyle: AppTextStyles.body(
           fontSize: 16,

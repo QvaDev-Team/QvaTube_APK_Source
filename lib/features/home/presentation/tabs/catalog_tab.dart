@@ -6,6 +6,7 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/storage/app_preferences.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text.dart';
+import '../../../../core/widgets/glass_surface.dart';
 import '../../../../core/widgets/app_skeleton.dart';
 import '../../../catalog/application/catalog_providers.dart';
 import '../../../catalog/domain/catalog_models.dart';
@@ -390,6 +391,7 @@ class _CatalogTabState extends ConsumerState<CatalogTab> {
 
   @override
   Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     final showAzIndex = _sort == 'alpha' && _letters.isNotEmpty;
     final allowGenreFilter = widget.allowGenreFilter && !_isMusic;
     // Popular no tiene orden ni géneros: sin esto quedaba una tarjeta vacía.
@@ -518,6 +520,7 @@ class _CatalogTabState extends ConsumerState<CatalogTab> {
                     ),
                   ),
                 ),
+              SliverToBoxAdapter(child: SizedBox(height: bottomInset)),
             ],
           ),
         ),
@@ -525,7 +528,7 @@ class _CatalogTabState extends ConsumerState<CatalogTab> {
           Positioned(
             right: 0,
             top: _headerHeight + 8,
-            bottom: 36,
+            bottom: 36 + bottomInset,
             child: _AzIndex(
               available: {
                 for (final entry in _letters) entry.letter.toUpperCase(),
@@ -654,11 +657,7 @@ class _CatalogHeaderCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        gradient: AppColors.cardHeaderGradient,
-        borderRadius: BorderRadius.circular(AppRadii.md),
-        border: Border.all(color: AppColors.border),
-      ),
+      decoration: GlassSurface.finish(BorderRadius.circular(AppRadii.lg)),
       child: Column(
         children: [
           if (allowGenreFilter)

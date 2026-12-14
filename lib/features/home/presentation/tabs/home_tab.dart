@@ -73,7 +73,12 @@ class HomeTab extends ConsumerWidget {
         ref.invalidate(reviewsProvider);
       },
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          28 + MediaQuery.paddingOf(context).bottom,
+        ),
         children: [
           // En escritorio la cabecera no se estira a todo el ancho.
           Center(

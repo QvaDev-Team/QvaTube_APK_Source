@@ -21,7 +21,7 @@ class ReviewsScreen extends ConsumerWidget {
     final reviews = ref.watch(reviewsProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         leading: IconButton(
           onPressed: () => Navigator.of(context).maybePop(),

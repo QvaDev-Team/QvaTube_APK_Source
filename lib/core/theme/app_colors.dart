@@ -5,19 +5,19 @@ abstract final class AppColors {
   const AppColors._();
 
   // Fondos principales
-  static const Color background = Color(0xFF0A0A0B);
-  static const Color backgroundSecondary = Color(0xFF111113);
-  static const Color surface = Color(0xFF151517);
-  static const Color surfaceSecondary = Color(0xFF1C1C1F);
+  static const Color background = Color(0xFF09080B);
+  static const Color backgroundSecondary = Color(0xFF120F14);
+  static const Color surface = Color(0xFF18141B);
+  static const Color surfaceSecondary = Color(0xFF211A23);
 
   // Bordes y separadores
-  static const Color border = Color(0xFF242428);
-  static const Color borderSoft = Color(0xFF1A1A1D);
+  static const Color border = Color(0xFF3B303B);
+  static const Color borderSoft = Color(0xFF28202A);
 
   // Textos
   static const Color textPrimary = Color(0xFFF5F4F0);
-  static const Color textSecondary = Color(0xFFA8A8AD);
-  static const Color textMuted = Color(0xFF6B6B70);
+  static const Color textSecondary = Color(0xFFC6BFC7);
+  static const Color textMuted = Color(0xFF9C929E);
 
   // Acento de marca
   static const Color accent = Color(0xFFFF3D1A);
@@ -43,7 +43,7 @@ abstract final class AppColors {
   );
 
   static const LinearGradient cardHeaderGradient = LinearGradient(
-    colors: [Color(0xFF1C1C1F), Color(0xFF151517)],
+    colors: [Color(0xFF1C1C1F), Color(0xFF18141B)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
@@ -65,7 +65,7 @@ abstract final class AppColors {
   ];
 
   /// Backdrop de modales.
-  static const Color modalBackdrop = Color(0xB3060504);
+  static const Color modalBackdrop = Color(0x99080509);
 }
 
 /// Temas del lector de libros (spec §2.5).
@@ -93,7 +93,7 @@ abstract final class AppRadii {
   const AppRadii._();
 
   static const double sm = 6;
-  static const double md = 10;
-  static const double lg = 16;
+  static const double md = 14;
+  static const double lg = 22;
   static const double pill = 999;
 }

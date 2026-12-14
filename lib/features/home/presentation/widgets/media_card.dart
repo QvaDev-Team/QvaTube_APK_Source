@@ -54,17 +54,22 @@ class MediaCard extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    Container(
+                    DecoratedBox(
                       decoration: BoxDecoration(
-                        color: AppColors.surface,
                         borderRadius: BorderRadius.circular(AppRadii.md),
-                        border: Border.all(color: AppColors.border),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x7A000000),
+                            blurRadius: 8,
+                            offset: Offset(0, 4),
+                          ),
+                        ],
                       ),
-                      child: posterUrl.isEmpty
-                          ? _PosterPlaceholder(icon: item.categoryIcon)
-                          : ClipRRect(
-                              borderRadius: BorderRadius.circular(AppRadii.md),
-                              child: AppCachedImage(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(AppRadii.md),
+                        child: posterUrl.isEmpty
+                            ? _PosterPlaceholder(icon: item.categoryIcon)
+                            : AppCachedImage(
                                 imageUrl: posterUrl,
                                 fit: BoxFit.cover,
                                 placeholder: const _PosterPlaceholder(),
@@ -72,7 +77,15 @@ class MediaCard extends StatelessWidget {
                                   icon: item.categoryIcon,
                                 ),
                               ),
-                            ),
+                      ),
+                    ),
+                    IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(AppRadii.md),
+                          border: Border.all(color: const Color(0x4AF6BDC5)),
+                        ),
+                      ),
                     ),
                     if (item.isNew && showNewBadge)
                       Positioned(
@@ -85,7 +98,7 @@ class MediaCard extends StatelessWidget {
                           ),
                           decoration: BoxDecoration(
                             color: AppColors.accent,
-                            borderRadius: BorderRadius.circular(5),
+                            borderRadius: BorderRadius.circular(AppRadii.sm),
                           ),
                           child: Text(
                             'NUEVO',
@@ -130,8 +143,8 @@ class MediaCard extends StatelessWidget {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: const Color(0xD10A0A0B),
-                            borderRadius: BorderRadius.circular(5),
+                            color: const Color(0xDA1D151E),
+                            borderRadius: BorderRadius.circular(AppRadii.sm),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -174,7 +187,9 @@ class MediaCard extends StatelessWidget {
                                 ),
                                 decoration: BoxDecoration(
                                   color: AppColors.accent,
-                                  borderRadius: BorderRadius.circular(5),
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadii.sm,
+                                  ),
                                 ),
                                 child: Text(
                                   '${item.dupCount} archivos',
@@ -192,8 +207,10 @@ class MediaCard extends StatelessWidget {
                                   vertical: 2,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xD10A0A0B),
-                                  borderRadius: BorderRadius.circular(5),
+                                  color: const Color(0xDA1D151E),
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadii.sm,
+                                  ),
                                 ),
                                 child: Text(
                                   badge,

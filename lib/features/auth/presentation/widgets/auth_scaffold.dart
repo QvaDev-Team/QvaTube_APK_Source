@@ -19,7 +19,12 @@ class AuthBackdrop extends StatelessWidget {
               gradient: RadialGradient(
                 center: Alignment(0, -0.8),
                 radius: 1.2,
-                colors: [Color(0x33241A16), AppColors.background],
+                colors: [
+                  Color(0xFF38121A),
+                  Color(0xFF170D13),
+                  AppColors.background,
+                ],
+                stops: [0, 0.48, 1],
               ),
             ),
           ),

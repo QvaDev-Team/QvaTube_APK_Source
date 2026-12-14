@@ -73,19 +73,16 @@ class DesktopFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!isWideLayout(context)) return child;
-    return ColoredBox(
-      color: AppColors.background,
-      child: Center(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxWidth),
-          child: DecoratedBox(
-            decoration: const BoxDecoration(
-              border: Border.symmetric(
-                vertical: BorderSide(color: AppColors.borderSoft),
-              ),
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
+            border: Border.symmetric(
+              vertical: BorderSide(color: AppColors.borderSoft),
             ),
-            child: child,
           ),
+          child: child,
         ),
       ),
     );

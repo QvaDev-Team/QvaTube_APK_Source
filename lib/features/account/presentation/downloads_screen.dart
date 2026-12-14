@@ -16,10 +16,10 @@ class DownloadsScreen extends ConsumerWidget {
     final planUsage = ref.watch(planUsageProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const Text('Mis descargas'),
-        backgroundColor: AppColors.background,
+        backgroundColor: Colors.transparent,
         elevation: 0,
       ),
       body: ListView(

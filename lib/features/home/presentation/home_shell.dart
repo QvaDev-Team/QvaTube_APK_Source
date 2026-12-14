@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/layout/responsive.dart';
 import '../../../core/platform/device_channel.dart';
-import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/offline_banner.dart';
 import '../../../core/widgets/remote_focus_zones.dart';
 import '../../catalog/application/catalog_providers.dart';
@@ -121,7 +120,6 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       // Con mando o teclado, las flechas pasan entre barra, menú, contenido
       // y mini reproductor (ver RemoteFocusZones).
       return Scaffold(
-        backgroundColor: AppColors.background,
         body: RemoteFocusZones(
           menuNodes: _navNodes,
           menuIndex: navigationShell.currentIndex,
@@ -163,19 +161,24 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     }
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      extendBody: true,
       body: Column(
         children: [
           const QvaTopBar(),
           const OfflineBanner(),
           Expanded(child: navigationShell),
-          const MiniMediaPlayerBar(),
         ],
       ),
-      bottomNavigationBar: QvaBottomNav(
-        items: items,
-        currentIndex: navigationShell.currentIndex,
-        onTap: _onTap,
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const MiniMediaPlayerBar(),
+          QvaBottomNav(
+            items: items,
+            currentIndex: navigationShell.currentIndex,
+            onTap: _onTap,
+          ),
+        ],
       ),
     );
   }

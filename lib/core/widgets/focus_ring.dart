@@ -34,6 +34,9 @@ class _FocusRingState extends State<FocusRing> {
 
   @override
   Widget build(BuildContext context) {
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 140);
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
@@ -47,7 +50,7 @@ class _FocusRingState extends State<FocusRing> {
       },
       child: AnimatedScale(
         scale: _focused ? widget.scale : 1,
-        duration: const Duration(milliseconds: 140),
+        duration: duration,
         child: Stack(
           // `passthrough`: el hijo recibe las mismas restricciones que el
           // marco. Con el `loose` por defecto, un botón que debe llenar su
@@ -61,7 +64,7 @@ class _FocusRingState extends State<FocusRing> {
               child: IgnorePointer(
                 child: AnimatedOpacity(
                   opacity: _focused ? 1 : 0,
-                  duration: const Duration(milliseconds: 140),
+                  duration: duration,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       borderRadius: widget.borderRadius,
