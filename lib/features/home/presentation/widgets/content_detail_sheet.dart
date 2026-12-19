@@ -20,6 +20,7 @@ import '../../../reader/book_reader_screen.dart';
 import '../../../telegram/telegram_delivery.dart';
 import '../../../telegram/telegram_files.dart';
 import 'media_player_screen.dart';
+import 'media_card.dart';
 import 'report_content_dialog.dart';
 
 /// Hoja interactiva para consultar y descargar contenido.
@@ -393,6 +394,7 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
       thumbnail: tg?.thumbnail,
       isAudio: _isAudio,
       isBook: _isBook,
+      movieTitle: widget.item.categoryKey == 'movie' ? widget.item.title : null,
       initialPositionSeconds: isFront ? widget.item.positionSeconds : null,
       localPath: (tg != null && tg.completed && tg.localPath.isNotEmpty)
           ? tg.localPath
@@ -1241,6 +1243,13 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
                     ],
                   ],
                 ),
+                if (file.quality != null || file.languages.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  MovieTagBadges(
+                    qualities: [if (file.quality != null) file.quality!],
+                    languages: file.languages,
+                  ),
+                ],
                 if (meta.isNotEmpty)
                   Text(
                     meta,
@@ -1838,6 +1847,13 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
             ],
             const SizedBox(height: 16),
             if (!_isSeries) ...[
+              if (item.hasMovieTags) ...[
+                MovieTagBadges(
+                  qualities: item.displayQualities,
+                  languages: item.displayLanguages,
+                ),
+                const SizedBox(height: 12),
+              ],
               Row(
                 children: [
                   Expanded(

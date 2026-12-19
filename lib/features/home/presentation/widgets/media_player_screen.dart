@@ -42,6 +42,7 @@ class PlayableMediaItem {
     this.isBook = false,
     this.initialPositionSeconds,
     this.localPath,
+    this.movieTitle,
   });
 
   final int chatId;
@@ -65,6 +66,9 @@ class PlayableMediaItem {
   /// reproduce sin conexión y, si no es del catálogo ([chatId] 0), sin
   /// guardar progreso en el servidor.
   final String? localPath;
+
+  /// Título del catálogo usado por /api/same-name para las películas.
+  final String? movieTitle;
 
   /// `true` si no pertenece al catálogo de QvaTube (no hay progreso que
   /// guardar ni "visto" que marcar).
@@ -203,6 +207,9 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
   List<PlayableMediaItem> _playlist = const [];
   int _currentIndex = 0;
   bool _loading = false;
+  List<SameNameFile> _qualityFiles = const [];
+  bool _checkingQuality = false;
+  ({double seconds, bool playing})? _qualityResume;
   String? _error;
   String? _errorDetail;
   PlaybackBlock? _block;
@@ -240,6 +247,8 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
   List<PlayableMediaItem> get playlist => _playlist;
   int get currentIndex => _currentIndex;
   bool get loading => _loading;
+  List<SameNameFile> get qualityFiles => _qualityFiles;
+  bool get checkingQuality => _checkingQuality;
   String? get error => _error;
 
   /// Mensaje técnico del reproductor (ExoPlayer) para diagnosticar el fallo.
@@ -461,6 +470,12 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
     // Si ya se está reproduciendo exactamente el mismo ítem, reutilizar la sesión.
     final current = currentItem;
     final requested = items[targetIdx];
+    if (_loading &&
+        current != null &&
+        current.chatId == requested.chatId &&
+        current.msgId == requested.msgId) {
+      return;
+    }
     if (current != null &&
         _controller != null &&
         _controller!.value.isInitialized &&
@@ -468,6 +483,8 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
         current.msgId == requested.msgId) {
       _playlist = items;
       _currentIndex = targetIdx;
+      _checkingQuality = false;
+      if (_qualityFiles.isEmpty) unawaited(_loadQualityFiles(requested));
       notifyListeners();
       _syncNotification(force: true);
       return;
@@ -477,7 +494,76 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
     _preloader.cancel();
     _playlist = items;
     _currentIndex = targetIdx;
+    _qualityFiles = const [];
+    _checkingQuality = false;
+    _qualityResume = null;
+    unawaited(_loadQualityFiles(requested));
     await initCurrentItem();
+  }
+
+  Future<void> _loadQualityFiles(PlayableMediaItem item) async {
+    final title = item.movieTitle;
+    final ref = _ref;
+    if (title == null || ref == null) return;
+    try {
+      final files = await ref
+          .read(catalogApiProvider)
+          .sameNameFiles(categoryKey: 'movie', title: title);
+      if (currentItem?.movieTitle != title) return;
+      _qualityFiles = SameNameFile.qualityOptions(files);
+      notifyListeners();
+    } catch (_) {
+      // Si no se puede consultar el catálogo, la reproducción actual sigue.
+    }
+  }
+
+  Future<void> changeQuality(SameNameFile file) async {
+    final current = currentItem;
+    final controller = _controller;
+    if (current == null ||
+        controller == null ||
+        !controller.value.isInitialized ||
+        _loading ||
+        _checkingQuality ||
+        (current.chatId == file.chatId && current.msgId == file.msgId)) {
+      return;
+    }
+    final target = PlayableMediaItem(
+      chatId: file.chatId,
+      msgId: file.msgId,
+      title: current.title,
+      subtitle: current.subtitle,
+      posterUrl: current.posterUrl,
+      fallbackPosterUrl: current.fallbackPosterUrl,
+      movieTitle: current.movieTitle,
+    );
+    _checkingQuality = true;
+    notifyListeners();
+    final block = await _preflight(target);
+    if (currentItem != current || _controller != controller) return;
+    _checkingQuality = false;
+    if (block != null) {
+      _notice = switch (block) {
+        PlaybackBlock.limit => 'Alcanzaste el límite de reproducciones de tu plan. Se mantiene la calidad actual.',
+        PlaybackBlock.auth =>
+          'Tu sesión caducó. Inicia sesión para cambiar de calidad.',
+        PlaybackBlock.busy =>
+          'El servicio está saturado. Intenta cambiar de calidad más tarde.',
+      };
+      notifyListeners();
+      return;
+    }
+    _saveCurrentProgress();
+    _qualityResume = (
+      seconds: controller.value.position.inMilliseconds / 1000,
+      playing: controller.value.isPlaying,
+    );
+    _playlist = [
+      for (var index = 0; index < _playlist.length; index++)
+        index == _currentIndex ? target : _playlist[index],
+    ];
+    _loading = true;
+    await initCurrentItem(preflightDone: true);
   }
 
   Map<String, String> _buildAuthHeaders() {
@@ -490,7 +576,10 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
     return const <String, String>{};
   }
 
-  Future<void> initCurrentItem() async {
+  Future<void> initCurrentItem({bool preflightDone = false}) async {
+    final item = currentItem;
+    if (item == null) return;
+    final qualityResume = _qualityResume;
     _progressSaveTimer?.cancel();
     _seekCheck?.cancel();
     _seekTarget = null;
@@ -506,8 +595,7 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
     _tracksSub = null;
     await prev?.dispose();
 
-    final item = currentItem;
-    if (item == null) return;
+    if (currentItem != item) return;
 
     if (item.isBook) {
       _loading = false;
@@ -533,7 +621,9 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
         : null;
     if (currentItem != item) return;
 
-    final block = local != null ? null : await _preflight(item);
+    final block = local != null || preflightDone
+        ? null
+        : await _preflight(item);
     if (currentItem != item) return;
     if (block != null) {
       _loading = false;
@@ -548,12 +638,16 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
       //    descargados); 2) la posición que trae la ficha ("Continuar
       //    viendo"); 3) la del servidor.
       var startSeconds =
+          qualityResume?.seconds ??
           await PlaybackProgressStore.read(item.progressKey) ??
           item.initialPositionSeconds ??
           0;
       if (currentItem != item) return;
       final ref = _ref;
-      if (startSeconds <= 0 && ref != null && !item.isOutsideCatalog) {
+      if (qualityResume == null &&
+          startSeconds <= 0 &&
+          ref != null &&
+          !item.isOutsideCatalog) {
         startSeconds = await ref
             .read(catalogApiProvider)
             .getProgress(chatId: item.chatId, msgId: item.msgId);
@@ -571,21 +665,34 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
             );
       _controller = controller;
       await controller.initialize();
+      if (_controller != controller || currentItem != item) return;
       await controller.setPlaybackSpeed(_playbackSpeed);
       await controller.setVolume(_isMuted ? 0 : 1);
+      if (_controller != controller || currentItem != item) return;
 
       final durationSeconds = controller.value.duration.inSeconds.toDouble();
       final resume =
-          startSeconds > PlaybackProgressStore.minResumeSeconds &&
+          startSeconds >
+              (qualityResume == null
+                  ? PlaybackProgressStore.minResumeSeconds
+                  : 0) &&
           (durationSeconds <= 0 ||
               startSeconds <
-                  durationSeconds - PlaybackProgressStore.endMarginSeconds);
+                  durationSeconds -
+                      (qualityResume == null
+                          ? PlaybackProgressStore.endMarginSeconds
+                          : 0));
       final resumeAt = Duration(milliseconds: (startSeconds * 1000).round());
       if (resume) await controller.seekTo(resumeAt);
+      if (_controller != controller || currentItem != item) return;
 
       controller.addListener(_onControllerUpdate);
-      await controller.play();
-      if (resume) unawaited(_ensureResumed(controller, resumeAt));
+      if (qualityResume?.playing != false) {
+        await controller.play();
+        if (resume) unawaited(_ensureResumed(controller, resumeAt));
+      }
+      if (_controller != controller || currentItem != item) return;
+      _qualityResume = null;
 
       _loading = false;
       notifyListeners();
@@ -601,6 +708,7 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
         if (toServer) _syncNotification(force: true);
       });
     } catch (e) {
+      if (currentItem != item) return;
       _loading = false;
       _error = 'No se pudo iniciar la reproducción directa de este formato.';
       _errorDetail = e is PlatformException
@@ -835,7 +943,11 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
   void changeItem(int newIndex) {
     if (newIndex < 0 || newIndex >= _playlist.length) return;
     _saveCurrentProgress();
+    _qualityResume = null;
+    _checkingQuality = false;
+    _qualityFiles = const [];
     _currentIndex = newIndex;
+    unawaited(_loadQualityFiles(_playlist[newIndex]));
     initCurrentItem();
   }
 
@@ -904,6 +1016,9 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
     final prev = _controller;
     _controller = null;
     _playlist = const [];
+    _qualityResume = null;
+    _checkingQuality = false;
+    _qualityFiles = const [];
     _currentIndex = 0;
     _loading = false;
     _error = null;
@@ -1157,7 +1272,7 @@ class _MediaPlayerScreenState extends ConsumerState<MediaPlayerScreen> {
     final active = _session.hasActiveMedia || _session.useWebViewFallback;
     if (active) {
       _hadMedia = true;
-    } else if (_hadMedia) {
+    } else if (_hadMedia && _session.currentItem == null) {
       Navigator.of(context).maybePop();
       return;
     }
@@ -1648,6 +1763,7 @@ class _MediaPlayerScreenState extends ConsumerState<MediaPlayerScreen> {
                         Center(child: _buildMediaSurface(item)),
                         if (_showControls ||
                             _session.loading ||
+                            _session.block != null ||
                             _session.error != null)
                           _buildControlsOverlay(item),
                       ],
@@ -1820,6 +1936,78 @@ class _MediaPlayerScreenState extends ConsumerState<MediaPlayerScreen> {
     return AspectRatio(aspectRatio: aspect, child: VideoPlayer(ctrl));
   }
 
+  Widget _buildQualityMenu(PlayableMediaItem item) {
+    final files = _session.qualityFiles;
+    bool selected(SameNameFile file) =>
+        file.chatId == item.chatId && file.msgId == item.msgId;
+    final active = files.where(selected).firstOrNull;
+    return PopupMenuButton<SameNameFile>(
+      tooltip: 'Cambiar calidad de reproducción',
+      enabled:
+          !_session.loading &&
+          !_session.checkingQuality &&
+          _session.controller?.value.isInitialized == true,
+      position: PopupMenuPosition.under,
+      color: AppColors.surfaceSecondary,
+      onSelected: (file) {
+        setState(() => _showControls = true);
+        _session.changeQuality(file);
+        _scheduleHideControls();
+      },
+      itemBuilder: (context) => [
+        for (final file in files)
+          PopupMenuItem(
+            value: file,
+            child: Text(
+              [
+                file.qualityLabel,
+                formatFileSize(file.size),
+              ].where((label) => label.isNotEmpty).join(' · '),
+              style: TextStyle(
+                color: selected(file) ? AppColors.accent : Colors.white,
+                fontWeight: selected(file)
+                    ? FontWeight.w700
+                    : FontWeight.normal,
+              ),
+            ),
+          ),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.black54,
+          borderRadius: BorderRadius.circular(AppRadii.md),
+          border: Border.all(color: Colors.white30),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              active?.qualityLabel ?? 'Calidad',
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(width: 6),
+            if (_session.checkingQuality)
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else
+              const Icon(
+                Icons.keyboard_arrow_down,
+                color: Colors.white,
+                size: 18,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildControlsOverlay(PlayableMediaItem item) {
     final ctrl = _session.controller;
     final initialized = ctrl != null && ctrl.value.isInitialized;
@@ -1952,6 +2140,14 @@ class _MediaPlayerScreenState extends ConsumerState<MediaPlayerScreen> {
             ),
           ),
 
+          if (_session.qualityFiles.length >= 2)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: _buildQualityMenu(item),
+              ),
+            ),
           const Spacer(),
 
           // Controles de reproducción

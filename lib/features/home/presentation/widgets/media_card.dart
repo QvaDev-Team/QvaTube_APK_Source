@@ -268,12 +268,65 @@ class MediaCard extends StatelessWidget {
                     color: AppColors.textMuted,
                   ),
                 ),
+              if (item.hasMovieTags) ...[
+                const SizedBox(height: 3),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: MovieTagBadges(
+                    qualities: item.displayQualities,
+                    languages: item.displayLanguages,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
       ),
     );
   }
+}
+
+/// Etiquetas manuales del catálogo y de cada archivo de película.
+class MovieTagBadges extends StatelessWidget {
+  const MovieTagBadges({
+    super.key,
+    required this.qualities,
+    required this.languages,
+  });
+
+  final List<int> qualities;
+  final List<String> languages;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 4,
+    runSpacing: 4,
+    children: [
+      for (final quality in qualities)
+        _badge('${quality}p', AppColors.accent, outlined: true),
+      for (final language in languages) _badge(language, AppColors.textPrimary),
+    ],
+  );
+
+  Widget _badge(String text, Color color, {bool outlined = false}) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+    decoration: BoxDecoration(
+      color: outlined
+          ? AppColors.accent.withValues(alpha: 0.1)
+          : AppColors.surfaceSecondary,
+      borderRadius: BorderRadius.circular(4),
+      border: outlined ? Border.all(color: color.withValues(alpha: 0.7)) : null,
+    ),
+    child: Text(
+      text,
+      style: AppTextStyles.body(
+        fontSize: 10,
+        fontWeight: FontWeight.w700,
+        color: color,
+      ),
+    ),
+  );
 }
 
 class _PosterPlaceholder extends StatelessWidget {
@@ -322,7 +375,10 @@ class MediaCarousel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: itemWidth * 1.5 + 60,
+      height:
+          itemWidth * 1.5 +
+          60 +
+          (items.any((item) => item.hasMovieTags) ? 20 : 0),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: items.length,

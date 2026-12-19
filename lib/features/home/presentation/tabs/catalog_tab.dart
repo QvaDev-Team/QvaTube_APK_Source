@@ -89,6 +89,8 @@ class _CatalogTabState extends ConsumerState<CatalogTab> {
   List<String> _genres = const [];
   List<CatalogLetter> _letters = const [];
   String? _genre;
+  int? _quality;
+  String? _lang;
   String _sort = 'date';
   String _musicPlayMode = 'linear';
   int _page = 1;
@@ -100,6 +102,8 @@ class _CatalogTabState extends ConsumerState<CatalogTab> {
   String? _error;
 
   bool get _isMusic => widget.categoryKey == 'music';
+  bool get _movieFilters =>
+      widget.categoryKey == 'movie' || widget.categoryKey == 'popular';
 
   @override
   void initState() {
@@ -130,7 +134,7 @@ class _CatalogTabState extends ConsumerState<CatalogTab> {
 
   Future<void> _load({required bool reset}) async {
     if (_loadingMore) return;
-    if (!reset && _page >= _pages) return;
+    if (!reset && (_loading || _page >= _pages)) return;
 
     if (reset) {
       setState(() {
@@ -151,6 +155,8 @@ class _CatalogTabState extends ConsumerState<CatalogTab> {
             page: reset ? 1 : _page + 1,
             limit: _pageLimit,
             genre: _genre,
+            quality: _quality,
+            lang: _lang,
             sort: _sort,
           );
       if (!mounted) return;
@@ -349,6 +355,8 @@ class _CatalogTabState extends ConsumerState<CatalogTab> {
             page: targetPage,
             limit: _pageLimit,
             genre: _genre,
+            quality: _quality,
+            lang: _lang,
             sort: _sort,
           );
       if (!mounted) return;
@@ -399,7 +407,8 @@ class _CatalogTabState extends ConsumerState<CatalogTab> {
     final showAzIndex = _sort == 'alpha' && _letters.isNotEmpty;
     final allowGenreFilter = widget.allowGenreFilter && !_isMusic;
     // Popular no tiene orden ni géneros: sin esto quedaba una tarjeta vacía.
-    final showHeader = widget.allowSort || allowGenreFilter || _isMusic;
+    final showHeader =
+        widget.allowSort || allowGenreFilter || _isMusic || _movieFilters;
     WidgetsBinding.instance.addPostFrameCallback((_) => _measureHeader());
 
     return Stack(
@@ -420,7 +429,7 @@ class _CatalogTabState extends ConsumerState<CatalogTab> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (showHeader)
+                      if (widget.allowSort || allowGenreFilter || _isMusic)
                         _CatalogHeaderCard(
                           genre: _genre,
                           genres: _genres,
@@ -435,6 +444,62 @@ class _CatalogTabState extends ConsumerState<CatalogTab> {
                               _setSort(_sort == 'date' ? 'alpha' : 'date'),
                           onPlayAll: _handlePlayAllCatalog,
                           onMusicPlayModeChanged: _setMusicPlayMode,
+                        ),
+                      if (_movieFilters)
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            DropdownButton<int>(
+                              value: _quality ?? 0,
+                              items: [
+                                const DropdownMenuItem(
+                                  value: 0,
+                                  child: Text('Toda calidad'),
+                                ),
+                                for (final quality in movieQualities)
+                                  DropdownMenuItem(
+                                    value: quality,
+                                    child: Text('${quality}p'),
+                                  ),
+                              ],
+                              onChanged: _loading || _loadingMore
+                                  ? null
+                                  : (value) {
+                                      setState(
+                                        () => _quality = value == 0
+                                            ? null
+                                            : value,
+                                      );
+                                      _load(reset: true);
+                                    },
+                            ),
+                            DropdownButton<String>(
+                              value: _lang ?? '',
+                              items: [
+                                const DropdownMenuItem(
+                                  value: '',
+                                  child: Text('Todo idioma'),
+                                ),
+                                const DropdownMenuItem(
+                                  value: 'ES',
+                                  child: Text('Español'),
+                                ),
+                                const DropdownMenuItem(
+                                  value: 'EN',
+                                  child: Text('Inglés'),
+                                ),
+                              ],
+                              onChanged: _loading || _loadingMore
+                                  ? null
+                                  : (value) {
+                                      setState(
+                                        () =>
+                                            _lang = value == '' ? null : value,
+                                      );
+                                      _load(reset: true);
+                                    },
+                            ),
+                          ],
                         ),
                     ],
                   ),
@@ -498,7 +563,11 @@ class _CatalogTabState extends ConsumerState<CatalogTab> {
                       context,
                       mainAxisSpacing: 12,
                       crossAxisSpacing: 10,
-                      childAspectRatio: widget.gridAspectRatio,
+                      childAspectRatio:
+                          _movieFilters &&
+                              _items.any((item) => item.hasMovieTags)
+                          ? 0.42
+                          : widget.gridAspectRatio,
                     ),
                     delegate: SliverChildBuilderDelegate((context, index) {
                       final item = _items[index];

@@ -83,6 +83,8 @@ class CatalogApi {
     String? genre,
     String sort = 'recent',
     String? search,
+    int? quality,
+    String? lang,
   }) async {
     final query = <String, dynamic>{'page': page, 'limit': limit, 'sort': sort};
     if (categoryKey != null && categoryKey.isNotEmpty) {
@@ -90,6 +92,8 @@ class CatalogApi {
     }
     if (genre != null && genre.isNotEmpty) query['genre'] = genre;
     if (search != null && search.isNotEmpty) query['q'] = search;
+    if (quality != null) query['quality'] = quality;
+    if (lang != null && lang.isNotEmpty) query['lang'] = lang;
 
     final response = await _client.get(
       Endpoints.catalog.movies,
@@ -805,7 +809,38 @@ class CatalogApi {
       query: params,
       operation: 'la búsqueda global',
     );
-    return SearchResponse.fromJson(_map(response.data));
+    final result = SearchResponse.fromJson(_map(response.data));
+    // Las etiquetas manuales de películas están disponibles en /api/movies.
+    // Conservamos los resultados globales si esa consulta adicional falla.
+    final index = result.categories.indexWhere(
+      (category) => category.key == 'movie',
+    );
+    if (index < 0) return result;
+    try {
+      final movies = await catalog(
+        categoryKey: 'movie',
+        search: trimmed,
+        limit: perCategory,
+      );
+      final previous = result.categories[index];
+      final updated = List<SearchCategoryResult>.of(result.categories);
+      updated[index] = SearchCategoryResult(
+        key: previous.key,
+        name: previous.name,
+        icon: previous.icon,
+        grouping: previous.grouping,
+        total: movies.total,
+        items: movies.items,
+      );
+      return SearchResponse(
+        query: result.query,
+        total: result.total - previous.total + movies.total,
+        categories: updated,
+        tv: result.tv,
+      );
+    } on ApiException {
+      return result;
+    }
   }
 
   /// GET /api/tv/channels

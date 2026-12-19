@@ -69,11 +69,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   Future<void> _performSearch(String query) async {
     try {
-      final result = await ref.read(catalogApiProvider).search(
-            query: query,
-            perCategory: 15,
-            includeTv: true,
-          );
+      final result = await ref
+          .read(catalogApiProvider)
+          .search(query: query, perCategory: 15, includeTv: true);
       if (!mounted || _query.trim() != query) return;
       setState(() {
         _response = result;
@@ -289,9 +287,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         ? const <SearchCategoryResult>[]
         : _selectedFilter == 'all'
         ? response.categories
-        : response.categories
-              .where((c) => c.key == _selectedFilter)
-              .toList();
+        : response.categories.where((c) => c.key == _selectedFilter).toList();
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
@@ -379,7 +375,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 context,
                 mainAxisSpacing: 12,
                 crossAxisSpacing: 10,
-                childAspectRatio: cat.key == 'music' ? 0.68 : 0.5,
+                childAspectRatio: cat.key == 'music'
+                    ? 0.68
+                    : cat.items.any((item) => item.hasMovieTags)
+                    ? 0.42
+                    : 0.5,
               ),
               itemCount: cat.items.length,
               itemBuilder: (context, index) {
@@ -452,10 +452,7 @@ class _SectionRowHeader extends StatelessWidget {
         Icon(icon, size: 18, color: AppColors.accent),
         const SizedBox(width: 8),
         Expanded(
-          child: Text(
-            title,
-            style: Theme.of(context).textTheme.displaySmall,
-          ),
+          child: Text(title, style: Theme.of(context).textTheme.displaySmall),
         ),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -477,4 +474,3 @@ class _SectionRowHeader extends StatelessWidget {
     );
   }
 }
-

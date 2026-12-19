@@ -1,5 +1,9 @@
 # Novedades de QvaTube
 
+## 2.3.4
+- Las películas muestran su calidad y sus idiomas disponibles en el catálogo, las búsquedas y la ficha. También puedes filtrar por resolución e idioma.
+- Cambia de calidad desde el reproductor cuando haya varias versiones etiquetadas y continúa viendo desde el mismo minuto. La app te avisa si alcanzaste el límite de tu plan o el servicio está ocupado.
+
 ## 2.3.3
 - El instalador y el ZIP de Windows incluyen el componente de Telegram para que puedas iniciar sesión directamente desde el gestor de descargas.
 - El gestor explica si falló la descarga, el almacenamiento o el inicio de Telegram y deja de mostrar la espera cuando falla la conexión inicial.

@@ -27,6 +27,26 @@ String formatFileSize(num? bytes) {
   return '$bytes B';
 }
 
+const movieQualities = [1080, 720, 480, 360, 240, 144];
+const movieLanguages = ['ES', 'EN'];
+
+int? _quality(Object? value) =>
+    value is num && movieQualities.contains(value) ? value.toInt() : null;
+
+List<String> _languages(Object? value) {
+  final values = value is List
+      ? value
+      : value is String
+      ? value.split(',')
+      : [];
+  return movieLanguages.where(values.contains).toList();
+}
+
+String? _languageTag(Object? value) {
+  final languages = _languages(value);
+  return languages.isEmpty ? null : languages.join(',');
+}
+
 /// Contenido del catálogo (película, serie, anime, novela, libro o álbum).
 class CatalogItem {
   const CatalogItem({
@@ -55,6 +75,10 @@ class CatalogItem {
     this.episode,
     this.progressPct,
     this.positionSeconds,
+    this.quality,
+    this.lang,
+    this.qualities = const [],
+    this.langs = const [],
   });
 
   factory CatalogItem.fromJson(Map<String, dynamic> json) {
@@ -84,6 +108,12 @@ class CatalogItem {
       episode: json['episode'] as String?,
       progressPct: (json['progress_pct'] as num?)?.toDouble(),
       positionSeconds: (json['position_s'] as num?)?.toDouble(),
+      quality: _quality(json['quality']),
+      lang: _languageTag(json['lang']),
+      qualities: json['qualities'] is List
+          ? movieQualities.where((json['qualities'] as List).contains).toList()
+          : const [],
+      langs: _languages(json['langs']),
     );
   }
 
@@ -121,6 +151,17 @@ class CatalogItem {
   final String? episode;
   final double? progressPct;
   final double? positionSeconds;
+  final int? quality;
+  final String? lang;
+  final List<int> qualities;
+  final List<String> langs;
+
+  List<int> get displayQualities =>
+      qualities.isNotEmpty ? qualities : [?quality];
+  List<String> get displayLanguages =>
+      langs.isNotEmpty ? langs : _languages(lang);
+  bool get hasMovieTags =>
+      displayQualities.isNotEmpty || displayLanguages.isNotEmpty;
 
   String get posterUrl => absoluteMediaUrl(poster);
 
@@ -154,6 +195,8 @@ class SameNameFile {
     this.size,
     this.date,
     this.watched = false,
+    this.quality,
+    this.lang,
   });
 
   factory SameNameFile.fromJson(Map<String, dynamic> json) {
@@ -164,6 +207,8 @@ class SameNameFile {
       size: (json['size'] as num?)?.toInt(),
       date: DateTime.tryParse(json['date']?.toString() ?? ''),
       watched: json['watched'] == true,
+      quality: _quality(json['quality']),
+      lang: _languageTag(json['lang']),
     );
   }
 
@@ -173,6 +218,25 @@ class SameNameFile {
   final int? size;
   final DateTime? date;
   final bool watched;
+  final int? quality;
+  final String? lang;
+  List<String> get languages => _languages(lang);
+
+  String get qualityLabel =>
+      [if (quality != null) '${quality}p', ...languages].join(' · ');
+
+  static List<SameNameFile> qualityOptions(Iterable<SameNameFile> files) {
+    final seen = <(int, int)>{};
+    final tagged =
+        files
+            .where(
+              (file) =>
+                  file.quality != null && seen.add((file.chatId, file.msgId)),
+            )
+            .toList()
+          ..sort((a, b) => b.quality!.compareTo(a.quality!));
+    return tagged.length >= 2 ? tagged : const [];
+  }
 }
 
 /// Integrante del reparto (`GET /api/info`).
