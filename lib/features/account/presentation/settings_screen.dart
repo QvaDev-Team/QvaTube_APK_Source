@@ -7,6 +7,7 @@ import '../../../core/theme/app_assets.dart';
 import '../../../core/update/app_update_service.dart';
 import '../../update/presentation/update_checker.dart';
 import 'notifications_switch_tile.dart';
+import '../../home/presentation/widgets/admin_content_dialogs.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text.dart';
 
@@ -47,6 +48,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
           const SizedBox(height: 10),
           const NotificationsSwitchTile(),
+          const AdminAccessTile(),
 
           const SizedBox(height: 20),
           Text('Acerca de', style: Theme.of(context).textTheme.displaySmall),

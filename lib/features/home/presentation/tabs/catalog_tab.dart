@@ -9,6 +9,7 @@ import '../../../../core/theme/app_text.dart';
 import '../../../../core/widgets/glass_surface.dart';
 import '../../../../core/widgets/app_skeleton.dart';
 import '../../../catalog/application/catalog_providers.dart';
+import '../../../catalog/application/admin_content_provider.dart';
 import '../../../catalog/domain/catalog_models.dart';
 import '../widgets/content_detail_sheet.dart';
 import '../widgets/media_card.dart';
@@ -98,6 +99,7 @@ class _CatalogTabState extends ConsumerState<CatalogTab> {
   int? _jumpTargetIndex;
   bool _loading = true;
   bool _loadingMore = false;
+  int _catalogRequest = 0;
   bool _loadingMusicPlayAll = false;
   String? _error;
 
@@ -133,12 +135,13 @@ class _CatalogTabState extends ConsumerState<CatalogTab> {
   }
 
   Future<void> _load({required bool reset}) async {
-    if (_loadingMore) return;
-    if (!reset && (_loading || _page >= _pages)) return;
+    if (!reset && (_loadingMore || _loading || _page >= _pages)) return;
+    final request = ++_catalogRequest;
 
     if (reset) {
       setState(() {
         _loading = true;
+        _loadingMore = false;
         _error = null;
         _page = 1;
         _items.clear();
@@ -159,7 +162,7 @@ class _CatalogTabState extends ConsumerState<CatalogTab> {
             lang: _lang,
             sort: _sort,
           );
-      if (!mounted) return;
+      if (!mounted || request != _catalogRequest) return;
       setState(() {
         if (reset) _items.clear();
         _items.addAll(page.items);
@@ -172,14 +175,14 @@ class _CatalogTabState extends ConsumerState<CatalogTab> {
         _error = null;
       });
     } on ApiException catch (error) {
-      if (!mounted) return;
+      if (!mounted || request != _catalogRequest) return;
       setState(() {
         _loading = false;
         _loadingMore = false;
         _error = error.message;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || request != _catalogRequest) return;
       setState(() {
         _loading = false;
         _loadingMore = false;
@@ -339,6 +342,7 @@ class _CatalogTabState extends ConsumerState<CatalogTab> {
     }
 
     final targetPage = (entry.index ~/ _pageLimit) + 1;
+    final request = ++_catalogRequest;
     setState(() {
       _loading = true;
       _loadingMore = false;
@@ -359,7 +363,7 @@ class _CatalogTabState extends ConsumerState<CatalogTab> {
             lang: _lang,
             sort: _sort,
           );
-      if (!mounted) return;
+      if (!mounted || request != _catalogRequest) return;
       final index = page.items.indexWhere(
         (item) => _letterFor(item) == entry.letter.toUpperCase(),
       );
@@ -375,7 +379,7 @@ class _CatalogTabState extends ConsumerState<CatalogTab> {
       });
       _scrollToItem(_jumpTargetIndex ?? 0);
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || request != _catalogRequest) return;
       setState(() {
         _loading = false;
         _error = 'No se pudo saltar a la letra $letter.';
@@ -403,6 +407,9 @@ class _CatalogTabState extends ConsumerState<CatalogTab> {
 
   @override
   Widget build(BuildContext context) {
+    if (_movieFilters) {
+      ref.listen(movieTagsRevisionProvider, (_, _) => _load(reset: true));
+    }
     final insets = MediaQuery.paddingOf(context);
     final showAzIndex = _sort == 'alpha' && _letters.isNotEmpty;
     final allowGenreFilter = widget.allowGenreFilter && !_isMusic;

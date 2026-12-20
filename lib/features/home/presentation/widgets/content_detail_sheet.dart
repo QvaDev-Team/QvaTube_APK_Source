@@ -15,40 +15,51 @@ import '../../../../core/widgets/glass_surface.dart';
 import '../../../../core/widgets/app_cached_image.dart';
 import '../../../auth/presentation/providers/auth_controller.dart';
 import '../../../catalog/application/catalog_providers.dart';
+import '../../../catalog/application/admin_content_provider.dart';
 import '../../../catalog/domain/catalog_models.dart';
 import '../../../reader/book_reader_screen.dart';
 import '../../../telegram/telegram_delivery.dart';
 import '../../../telegram/telegram_files.dart';
+import '../home_shell.dart';
 import 'media_player_screen.dart';
 import 'media_card.dart';
 import 'report_content_dialog.dart';
+import 'admin_content_dialogs.dart';
 
 /// Hoja interactiva para consultar y descargar contenido.
-void showContentDetailSheet(BuildContext context, CatalogItem item) {
+Future<void> showContentDetailSheet(
+  BuildContext context,
+  CatalogItem item,
+) async {
   // Desde el catálogo, este margen incluye la cabecera flotante del móvil.
   final maxHeight =
       MediaQuery.sizeOf(context).height - MediaQuery.paddingOf(context).top;
-  showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
-    barrierColor: AppColors.modalBackdrop,
-    builder: (context) => ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: maxHeight),
-      child: LayoutBuilder(
-        builder: (context, constraints) => GlassSurface(
-          radius: const BorderRadius.vertical(
-            top: Radius.circular(AppRadii.lg),
-          ),
-          child: _ContentDetailSheet(
-            item: item,
-            compact: constraints.maxWidth < 400,
+  final restoreNavigation = HomeShell.hideBottomNavigation(context);
+  try {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: AppColors.modalBackdrop,
+      builder: (context) => ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: LayoutBuilder(
+          builder: (context, constraints) => GlassSurface(
+            radius: const BorderRadius.vertical(
+              top: Radius.circular(AppRadii.lg),
+            ),
+            child: _ContentDetailSheet(
+              item: item,
+              compact: constraints.maxWidth < 400,
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  } finally {
+    restoreNavigation();
+  }
 }
 
 class _ContentDetailSheet extends ConsumerStatefulWidget {
@@ -1087,6 +1098,21 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
     return '${date.day} ${months[date.month - 1]} ${date.year}';
   }
 
+  Future<void> _editFileTags(SameNameFile file) async {
+    final updated = await editMovieTags(context, file);
+    if (!mounted || updated == null) return;
+    setState(() {
+      _sameNameFiles = [
+        for (final existing in _sameNameFiles ?? [file])
+          if (existing.chatId == updated.chatId &&
+              existing.msgId == updated.msgId)
+            updated
+          else
+            existing,
+      ];
+    });
+  }
+
   Widget _buildSameNameSection() {
     final files = _sameNameFiles;
     return Container(
@@ -1216,7 +1242,10 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       'Archivo ${index + 1}',
@@ -1227,14 +1256,12 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
                       ),
                     ),
                     if (isFront) ...[
-                      const SizedBox(width: 6),
                       const Text(
                         '(el de arriba)',
                         style: TextStyle(fontSize: 11, color: Colors.white38),
                       ),
                     ],
                     if (file.watched) ...[
-                      const SizedBox(width: 6),
                       const Icon(
                         Icons.check_circle,
                         size: 14,
@@ -1257,6 +1284,16 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
                       fontSize: 11,
                       color: Colors.white54,
                     ),
+                  ),
+                if (widget.item.categoryKey == 'movie' &&
+                    ref.watch(adminContentProvider))
+                  TextButton(
+                    onPressed: () => _editFileTags(file),
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      alignment: Alignment.centerLeft,
+                    ),
+                    child: const Text('Editar etiquetas'),
                   ),
               ],
             ),
@@ -1294,7 +1331,12 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
       builder: (context, scrollController) {
         final list = ListView(
           controller: scrollController,
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            12,
+            16,
+            32 + MediaQuery.viewPaddingOf(context).bottom,
+          ),
           children: [
             Center(
               child: Container(
@@ -1677,6 +1719,23 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
 
     final item = widget.item;
     final info = _info;
+    final canEditTags =
+        item.categoryKey == 'movie' && ref.watch(adminContentProvider);
+    final files = _sameNameFiles;
+    final qualities =
+        files != null && files.isNotEmpty && item.categoryKey == 'movie'
+        ? movieQualities
+              .where((quality) => files.any((file) => file.quality == quality))
+              .toList()
+        : item.displayQualities;
+    final languages =
+        files != null && files.isNotEmpty && item.categoryKey == 'movie'
+        ? movieLanguages
+              .where(
+                (lang) => files.any((file) => file.languages.contains(lang)),
+              )
+              .toList()
+        : item.displayLanguages;
 
     final title = info?.title ?? item.title ?? 'Sin título';
     final year = info?.hasYear == true ? info!.year : null;
@@ -1697,9 +1756,14 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
       maxChildSize: 0.95,
       expand: false,
       builder: (context, scrollController) {
-        return ListView(
+        final list = ListView(
           controller: scrollController,
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            12,
+            16,
+            32 + MediaQuery.viewPaddingOf(context).bottom,
+          ),
           children: [
             Center(
               child: Container(
@@ -1847,11 +1911,8 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
             ],
             const SizedBox(height: 16),
             if (!_isSeries) ...[
-              if (item.hasMovieTags) ...[
-                MovieTagBadges(
-                  qualities: item.displayQualities,
-                  languages: item.displayLanguages,
-                ),
+              if (qualities.isNotEmpty || languages.isNotEmpty) ...[
+                MovieTagBadges(qualities: qualities, languages: languages),
                 const SizedBox(height: 12),
               ],
               Row(
@@ -1924,6 +1985,28 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
                   style: const TextStyle(fontSize: 11, color: Colors.white38),
                 ),
               ),
+              if (canEditTags &&
+                  item.dupCount <= 1 &&
+                  item.chatId != null &&
+                  item.msgId != null)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () => _editFileTags(
+                      _sameNameFiles?.firstOrNull ??
+                          SameNameFile(
+                            chatId: item.chatId!,
+                            msgId: item.msgId!,
+                            title: item.title,
+                            size: item.size,
+                            watched: item.watched,
+                            quality: item.quality,
+                            lang: item.lang,
+                          ),
+                    ),
+                    child: const Text('Editar etiquetas'),
+                  ),
+                ),
               if (!_isAlbum && widget.item.dupCount > 1) ...[
                 const SizedBox(height: 14),
                 _buildSameNameSection(),
@@ -2236,6 +2319,7 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
             ],
           ],
         );
+        return Scrollbar(controller: scrollController, child: list);
       },
     );
   }

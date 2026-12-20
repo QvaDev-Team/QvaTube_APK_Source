@@ -1,5 +1,10 @@
 # Novedades de QvaTube
 
+## 2.3.5
+- La barra de navegación se oculta al abrir una ficha y puedes desplazarte hasta la última versión de la película.
+- Cambia de resolución conservando tu posición de reproducción. La app comprueba que el nuevo archivo haya retomado el minuto correcto antes de continuar.
+- Nuevo acceso en Configuración para que los administradores puedan editar las etiquetas de calidad e idioma de cada archivo de Películas.
+
 ## 2.3.4
 - Las películas muestran su calidad y sus idiomas disponibles en el catálogo, las búsquedas y la ficha. También puedes filtrar por resolución e idioma.
 - Cambia de calidad desde el reproductor cuando haya varias versiones etiquetadas y continúa viendo desde el mismo minuto. La app te avisa si alcanzaste el límite de tu plan o el servicio está ocupado.

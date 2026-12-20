@@ -45,6 +45,7 @@ class ApiClient {
     String baseUrl = AppConfig.apiBaseUrl,
     String? fallbackBaseUrl,
     this.remoteCallsEnabled = AppConfig.remoteCallsEnabled,
+    String sessionCookieName = 'qva_session',
     void Function(String? cookie)? onSessionCookie,
     this.responseCache,
   }) : _syncGlobalConfig =
@@ -76,6 +77,7 @@ class ApiClient {
           ),
         );
     _cookieInterceptor = SessionCookieInterceptor(
+      name: sessionCookieName,
       onCookie: (cookie) => onSessionCookie?.call(cookie),
     );
     _dio.interceptors.add(_cookieInterceptor);
@@ -329,7 +331,9 @@ class ApiClient {
 
 /// Captura la cookie de sesión `qva_session` y la reenvía en cada petición.
 class SessionCookieInterceptor extends Interceptor {
-  SessionCookieInterceptor({this.onCookie});
+  SessionCookieInterceptor({this.onCookie, this.name = 'qva_session'});
+
+  final String name;
 
   /// Se invoca cada vez que el servidor renueva la cookie de sesión.
   final void Function(String? cookie)? onCookie;
@@ -344,9 +348,10 @@ class SessionCookieInterceptor extends Interceptor {
     final setCookie = response.headers['set-cookie'];
     if (setCookie != null && setCookie.isNotEmpty) {
       for (final raw in setCookie) {
-        final parts = raw.split(';').first.split('=');
-        if (parts.length == 2 && parts.first.trim() == 'qva_session') {
-          final value = parts.last.trim();
+        final pair = raw.split(';').first;
+        final separator = pair.indexOf('=');
+        if (separator > 0 && pair.substring(0, separator).trim() == name) {
+          final value = pair.substring(separator + 1).trim();
           if (value.isNotEmpty) {
             cookie = value;
             onCookie?.call(value);
@@ -361,7 +366,7 @@ class SessionCookieInterceptor extends Interceptor {
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
     final current = cookie;
     if (current != null && current.isNotEmpty) {
-      options.headers['cookie'] = 'qva_session=$current';
+      options.headers['cookie'] = '$name=$current';
     }
     handler.next(options);
   }

@@ -2,11 +2,31 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:qvatube_apk/core/network/api_client.dart';
 import 'package:qvatube_apk/features/catalog/application/catalog_providers.dart';
+import 'package:qvatube_apk/features/catalog/data/catalog_api.dart';
 import 'package:qvatube_apk/features/catalog/domain/catalog_models.dart';
 import 'package:qvatube_apk/features/home/presentation/home_shell.dart';
 import 'package:qvatube_apk/features/home/presentation/widgets/content_detail_sheet.dart';
 import 'package:qvatube_apk/features/home/presentation/widgets/qvatube_top_bar.dart';
+import 'package:qvatube_apk/features/home/presentation/widgets/qvatube_bottom_nav.dart';
+
+class _MovieCatalog extends CatalogApi {
+  _MovieCatalog() : super(ApiClient(remoteCallsEnabled: false));
+
+  @override
+  Future<ContentInfo> info(String title, {String? type}) async =>
+      ContentInfo(title: title);
+
+  @override
+  Future<List<SameNameFile>> sameNameFiles({
+    required String categoryKey,
+    required String title,
+  }) async => [
+    for (var index = 1; index <= 8; index++)
+      SameNameFile(chatId: -100, msgId: index, quality: 720, size: 1000000),
+  ];
+}
 
 void main() {
   testWidgets('el catálogo pasa bajo la cabecera y el detalle queda debajo', (
@@ -35,7 +55,13 @@ void main() {
                         child: TextButton(
                           onPressed: () => showContentDetailSheet(
                             context,
-                            const CatalogItem(title: 'Película de prueba'),
+                            const CatalogItem(
+                              title: 'Película de prueba',
+                              categoryKey: 'movie',
+                              chatId: -100,
+                              msgId: 1,
+                              dupCount: 8,
+                            ),
                           ),
                           child: const Text('Abrir detalle'),
                         ),
@@ -56,6 +82,7 @@ void main() {
         overrides: [
           newContentCountsProvider.overrideWith((_) async => const {}),
           siteStatsProvider.overrideWith((_) async => const SiteStats()),
+          catalogApiProvider.overrideWithValue(_MovieCatalog()),
         ],
         child: MaterialApp.router(routerConfig: router),
       ),
@@ -63,6 +90,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(BackdropFilter), findsNothing);
+    expect(find.byType(QvaBottomNav), findsOneWidget);
     final topBar = find.byType(QvaTopBar);
     final header = tester.getRect(topBar);
     final item = find.byKey(itemKey);
@@ -79,13 +107,29 @@ void main() {
     await tester.pumpAndSettle();
 
     final sheet = find.byType(DraggableScrollableSheet);
+    expect(find.byType(QvaBottomNav), findsNothing);
     expect(tester.getTopLeft(sheet).dy, greaterThan(header.bottom));
     await tester.drag(
       find.descendant(of: sheet, matching: find.byType(ListView)),
       const Offset(0, -150),
     );
     await tester.pumpAndSettle();
-
     expect(tester.getTopLeft(sheet).dy, greaterThan(header.bottom));
+
+    final scroll = find
+        .descendant(of: sheet, matching: find.byType(Scrollable))
+        .first;
+    final more = find.text('Ver más archivos con el mismo nombre');
+    await tester.scrollUntilVisible(more, 120, scrollable: scroll);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    final last = find.text('Archivo 8');
+    await tester.scrollUntilVisible(last, 150, scrollable: scroll);
+    await tester.pumpAndSettle();
+    expect(last.hitTestable(), findsOneWidget);
+    expect(find.text('Editar etiquetas'), findsNothing);
+    Navigator.of(tester.element(sheet)).pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(QvaBottomNav), findsOneWidget);
   });
 }

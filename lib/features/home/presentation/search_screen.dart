@@ -8,6 +8,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/utils/icon_mapper.dart';
 import '../../catalog/application/catalog_providers.dart';
+import '../../catalog/application/admin_content_provider.dart';
 import '../../catalog/domain/catalog_models.dart';
 import 'tabs/tv_tab.dart';
 import 'widgets/content_detail_sheet.dart';
@@ -101,6 +102,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   @override
   Widget build(BuildContext context) {
     final trimmed = _query.trim();
+    ref.listen(movieTagsRevisionProvider, (_, _) {
+      if (trimmed.length >= 2) _performSearch(trimmed);
+    });
 
     return Scaffold(
       backgroundColor: Colors.transparent,

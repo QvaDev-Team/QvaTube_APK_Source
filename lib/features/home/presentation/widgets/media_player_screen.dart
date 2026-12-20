@@ -541,8 +541,8 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
     final block = await _preflight(target);
     if (currentItem != current || _controller != controller) return;
-    _checkingQuality = false;
     if (block != null) {
+      _checkingQuality = false;
       _notice = switch (block) {
         PlaybackBlock.limit => 'Alcanzaste el límite de reproducciones de tu plan. Se mantiene la calidad actual.',
         PlaybackBlock.auth =>
@@ -553,9 +553,17 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
       notifyListeners();
       return;
     }
+    // La posición que publica el widget puede tener hasta un intervalo de
+    // retraso. Tomamos el instante del reproductor justo antes del cambio.
+    var position = controller.value.position;
+    try {
+      position = await controller.position ?? position;
+    } catch (_) {}
+    if (currentItem != current || _controller != controller) return;
+    _checkingQuality = false;
     _saveCurrentProgress();
-    _qualityResume = (
-      seconds: controller.value.position.inMilliseconds / 1000,
+    _qualityResume ??= (
+      seconds: position.inMilliseconds / 1000,
       playing: controller.value.isPlaying,
     );
     _playlist = [
@@ -667,10 +675,18 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
       await controller.initialize();
       if (_controller != controller || currentItem != item) return;
       await controller.setPlaybackSpeed(_playbackSpeed);
-      await controller.setVolume(_isMuted ? 0 : 1);
+      await controller.setVolume(qualityResume != null || _isMuted ? 0 : 1);
       if (_controller != controller || currentItem != item) return;
 
-      final durationSeconds = controller.value.duration.inSeconds.toDouble();
+      final durationSeconds = controller.value.duration.inMilliseconds / 1000;
+      if (qualityResume != null &&
+          durationSeconds > 0 &&
+          startSeconds >= durationSeconds) {
+        // Otra versión puede tener unos segundos menos (créditos, cortes).
+        startSeconds = (durationSeconds - 1)
+            .clamp(0, durationSeconds)
+            .toDouble();
+      }
       final resume =
           startSeconds >
               (qualityResume == null
@@ -686,15 +702,27 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
       if (resume) await controller.seekTo(resumeAt);
       if (_controller != controller || currentItem != item) return;
 
-      controller.addListener(_onControllerUpdate);
+      if (qualityResume == null) controller.addListener(_onControllerUpdate);
       if (qualityResume?.playing != false) {
         await controller.play();
-        if (resume) unawaited(_ensureResumed(controller, resumeAt));
+        if (resume && qualityResume == null) {
+          unawaited(_ensureResumed(controller, resumeAt));
+        }
+      }
+      if (qualityResume != null && resume) {
+        // Hay motores que notifican el seek antes de que el stream haya
+        // saltado realmente. Verificamos la posición antes de mostrarlo.
+        await _confirmQualityPosition(controller, resumeAt);
       }
       if (_controller != controller || currentItem != item) return;
+      if (qualityResume != null) await controller.setVolume(_isMuted ? 0 : 1);
+      if (_controller != controller || currentItem != item) return;
+      if (qualityResume != null) controller.addListener(_onControllerUpdate);
       _qualityResume = null;
 
       _loading = false;
+      if (qualityResume != null) _ref?.invalidate(planUsageProvider);
+      _updateKeepScreenOn();
       notifyListeners();
       _syncNotification(force: true);
       if (!item.isAudio) unawaited(_watchTracks(controller));
@@ -709,8 +737,16 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
       });
     } catch (e) {
       if (currentItem != item) return;
+      if (qualityResume != null) {
+        try {
+          await _controller?.pause();
+        } catch (_) {}
+        if (currentItem != item) return;
+      }
       _loading = false;
-      _error = 'No se pudo iniciar la reproducción directa de este formato.';
+      _error = qualityResume == null
+          ? 'No se pudo iniciar la reproducción directa de este formato.'
+          : 'No se pudo cambiar de calidad conservando tu posición. Pulsa Reintentar para continuar desde donde estabas.';
       _errorDetail = e is PlatformException
           ? [e.code, e.message, e.details]
                 .whereType<Object>()
@@ -720,6 +756,36 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
           : e.toString();
       debugPrint('Reproducción fallida (${item.streamUrl}): $_errorDetail');
       notifyListeners();
+    }
+  }
+
+  Future<void> _confirmQualityPosition(
+    VideoPlayerController controller,
+    Duration target,
+  ) async {
+    for (var attempt = 0; attempt < 4; attempt++) {
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (_controller != controller) return;
+      final position = await controller.position;
+      if (position != null &&
+          (position - target).abs() <= const Duration(seconds: 2)) {
+        // Algunos motores completan el salto antes de reiniciar el búfer.
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        if (_controller != controller) return;
+        final confirmed = await controller.position;
+        if (confirmed != null &&
+            (confirmed - target).abs() <= const Duration(seconds: 2)) {
+          return;
+        }
+      }
+      await controller.seekTo(target);
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+    }
+    if (_controller != controller) return;
+    final position = await controller.position;
+    if (position == null ||
+        (position - target).abs() > const Duration(seconds: 2)) {
+      throw StateError('El archivo no respondió al salto de reproducción.');
     }
   }
 
@@ -873,6 +939,7 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void playPause() {
+    if (_qualityResume != null) return;
     final ctrl = _controller;
     if (ctrl == null || !ctrl.value.isInitialized) return;
     if (ctrl.value.isPlaying) {
@@ -896,6 +963,7 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void seekTo(Duration position) {
+    if (_qualityResume != null) return;
     final ctrl = _controller;
     if (ctrl == null || !ctrl.value.isInitialized) return;
     final max = ctrl.value.duration;
@@ -971,6 +1039,7 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _saveCurrentProgress({bool server = true}) {
+    if (_qualityResume != null) return;
     final ctrl = _controller;
     final item = currentItem;
     if (ctrl == null || !ctrl.value.isInitialized || item == null) return;
@@ -2010,7 +2079,8 @@ class _MediaPlayerScreenState extends ConsumerState<MediaPlayerScreen> {
 
   Widget _buildControlsOverlay(PlayableMediaItem item) {
     final ctrl = _session.controller;
-    final initialized = ctrl != null && ctrl.value.isInitialized;
+    final initialized =
+        !_session.loading && ctrl != null && ctrl.value.isInitialized;
     final duration = initialized ? ctrl.value.duration : Duration.zero;
     final position = initialized ? ctrl.value.position : Duration.zero;
     final maxSeconds = duration.inMilliseconds / 1000.0;

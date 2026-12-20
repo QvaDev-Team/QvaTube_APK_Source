@@ -23,6 +23,15 @@ class HomeShell extends ConsumerStatefulWidget {
 
   final StatefulNavigationShell navigationShell;
 
+  /// La hoja vive en el Navigator de la pestaña, debajo de la barra superior.
+  /// Oculta los controles inferiores hasta que se cierre la última hoja.
+  static VoidCallback hideBottomNavigation(BuildContext context) {
+    final shell = context.findAncestorStateOfType<_HomeShellState>();
+    if (shell == null) return () {};
+    shell._changeOpenDetails(1);
+    return () => shell._changeOpenDetails(-1);
+  }
+
   /// 9 secciones: **Inicio a la izquierda** y el resto a su derecha.
   static const List<({String label, IconData icon, IconData? activeIcon})>
   _definitions = [
@@ -68,6 +77,12 @@ class HomeShell extends ConsumerStatefulWidget {
 }
 
 class _HomeShellState extends ConsumerState<HomeShell> {
+  int _openDetails = 0;
+
+  void _changeOpenDetails(int delta) {
+    if (mounted) setState(() => _openDetails += delta);
+  }
+
   /// Foco de cada sección del menú lateral (mando de la tele).
   late final List<FocusNode> _navNodes = [
     for (var i = 0; i < HomeShell._definitions.length; i++)
@@ -169,17 +184,19 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         child: _FloatingHeader(),
       ),
       body: navigationShell,
-      bottomNavigationBar: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const MiniMediaPlayerBar(),
-          QvaBottomNav(
-            items: items,
-            currentIndex: navigationShell.currentIndex,
-            onTap: _onTap,
-          ),
-        ],
-      ),
+      bottomNavigationBar: _openDetails > 0
+          ? null
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const MiniMediaPlayerBar(),
+                QvaBottomNav(
+                  items: items,
+                  currentIndex: navigationShell.currentIndex,
+                  onTap: _onTap,
+                ),
+              ],
+            ),
     );
   }
 }
