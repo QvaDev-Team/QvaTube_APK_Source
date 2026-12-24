@@ -15,6 +15,8 @@ Variables de entorno:
                             publica en cada push a main; solo se notifica
                             cuando sube la versión del pubspec)
   FORCE=1                   avisa aunque no cambie version_name
+  PARTIAL_FROM_CODE         código de origen para un aviso de parche concreto
+  PARTIAL_FROM_VERSION      versión visible de ese código de origen
   DRY_RUN=1                 imprime el mensaje sin enviarlo
 """
 import json
@@ -32,11 +34,22 @@ def build_message(manifest: dict) -> dict:
     if len(body) > 140:
         body = body[:137].rstrip() + "…"
     body += " Toca para actualizar."
+    title = f"Nueva versión de QvaTube {version}"
+    partial_from = os.environ.get("PARTIAL_FROM_CODE", "")
+    if partial_from:
+        source_version = os.environ.get("PARTIAL_FROM_VERSION", "")
+        patch = next((p for p in manifest.get("patches", [])
+                      if str(p.get("from_version_code")) == partial_from), None)
+        if not source_version or not patch or not 0 < patch.get("size_bytes", 0) < manifest.get("size_bytes", 0):
+            raise ValueError("No hay un parche válido para el aviso parcial")
+        size = f'{patch["size_bytes"] / 1048576:.1f}'.replace(".", ",")
+        title = f"Actualización parcial a QvaTube {version}"
+        body = f"Desde la {source_version} oficial, descarga solo {size} MB de cambios. Toca para actualizar dentro de QvaTube."
     return {
         "message": {
             "topic": TOPIC,
             "notification": {
-                "title": f"Nueva versión de QvaTube {version}",
+                "title": title,
                 "body": body,
             },
             # Los valores de data tienen que ser strings.
@@ -86,6 +99,9 @@ def main() -> int:
 
     raw = os.environ.get("FIREBASE_SERVICE_ACCOUNT", "").strip()
     if not raw:
+        if os.environ.get("PARTIAL_FROM_CODE"):
+            print("::error::Falta FIREBASE_SERVICE_ACCOUNT para enviar el aviso parcial.")
+            return 1
         print("::warning::Sin FIREBASE_SERVICE_ACCOUNT: no se envía el push de actualización.")
         return 0
 

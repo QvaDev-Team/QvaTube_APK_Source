@@ -1,0 +1,59 @@
+name: Notificar parche Android publicado
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Versión publicada de destino
+        required: true
+        type: string
+      from_version:
+        description: Versión visible de origen
+        required: true
+        type: string
+      from_code:
+        description: Código de origen que figura en el manifiesto
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: notificar-parche-android
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      TARGET_VERSION: ${{ inputs.version }}
+      PARTIAL_FROM_VERSION: ${{ inputs.from_version }}
+      PARTIAL_FROM_CODE: ${{ inputs.from_code }}
+      MANIFEST: dist/latest.json
+      FORCE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verificar el manifiesto y el parche publicado
+        run: |
+          set -euo pipefail
+          [[ "$TARGET_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$PARTIAL_FROM_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$PARTIAL_FROM_CODE" =~ ^[1-9][0-9]*$ ]]
+          base=https://github.com/QvaDev-Team/QvaTube_APK/releases/download/latest
+          mkdir -p dist
+          curl -fsSL --retry 3 "$base/latest.json" -o "$MANIFEST"
+          target_code=$(jq -er --arg version "$TARGET_VERSION" 'select(.version_name == $version) | .version_code' "$MANIFEST")
+          patch_name="qvatube-$PARTIAL_FROM_CODE-to-$target_code.bsdiff"
+          patch_sha=$(jq -er --argjson code "$PARTIAL_FROM_CODE" --arg url "$base/$patch_name" \
+            '.size_bytes as $full | .patches[] | select(.from_version_code == $code and .url == $url and .size_bytes > 0 and .size_bytes < $full) | .sha256 | select(test("^[0-9a-f]{64}$"))' "$MANIFEST")
+          curl -fsSL --retry 3 "$base/$patch_name" -o "dist/$patch_name"
+          printf '%s  %s\n' "$patch_sha" "dist/$patch_name" | sha256sum --check
+      - name: Enviar el aviso parcial por Firebase
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet --disable-pip-version-check google-auth requests
+          python3 tool/push/send_update_push.py
