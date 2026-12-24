@@ -126,6 +126,7 @@ class ApiClient {
     Map<String, dynamic>? query,
     CancelToken? cancelToken,
     String operation = 'la consulta',
+    bool requireHttps = false,
   }) async {
     final cache = responseCache;
     final key = cache != null && ResponseCache.isCacheable(path)
@@ -134,11 +135,13 @@ class ApiClient {
     try {
       final response = await _send(
         () => _dio.get<dynamic>(
-          path,
+          requireHttps ? _httpsUrl(path) : path,
           queryParameters: query,
           cancelToken: cancelToken,
+          options: requireHttps ? Options(followRedirects: false) : null,
         ),
         operation: operation,
+        requireHttps: requireHttps,
       );
       OfflineStatus.markOnline();
       if (key != null && response.statusCode == 200) {
@@ -166,15 +169,18 @@ class ApiClient {
     Map<String, dynamic>? query,
     CancelToken? cancelToken,
     String operation = 'la operación',
+    bool requireHttps = false,
   }) {
     return _send(
       () => _dio.post<dynamic>(
-        path,
+        requireHttps ? _httpsUrl(path) : path,
         data: body,
         queryParameters: query,
         cancelToken: cancelToken,
+        options: requireHttps ? Options(followRedirects: false) : null,
       ),
       operation: operation,
+      requireHttps: requireHttps,
     );
   }
 
@@ -202,34 +208,50 @@ class ApiClient {
     Map<String, dynamic>? query,
     CancelToken? cancelToken,
     String operation = 'la operación',
+    bool requireHttps = false,
   }) {
     var attempt = 0;
-    return _send(() {
-      final payload = attempt++ == 0 ? formData : formData.clone();
-      return _dio.post<dynamic>(
-        path,
-        data: payload,
-        queryParameters: query,
-        cancelToken: cancelToken,
-      );
-    }, operation: operation);
+    return _send(
+      () {
+        final payload = attempt++ == 0 ? formData : formData.clone();
+        return _dio.post<dynamic>(
+          requireHttps ? _httpsUrl(path) : path,
+          data: payload,
+          queryParameters: query,
+          cancelToken: cancelToken,
+          options: requireHttps ? Options(followRedirects: false) : null,
+        );
+      },
+      operation: operation,
+      requireHttps: requireHttps,
+    );
+  }
+
+  String _httpsUrl(String path) {
+    final uri = Uri.parse(_primaryBaseUrl).resolve(path);
+    if (uri.scheme != 'https') {
+      throw const ApiException('Esta operación requiere una conexión HTTPS.');
+    }
+    return uri.toString();
   }
 
   Future<Response<dynamic>> _send(
     Future<Response<dynamic>> Function() request, {
     String operation = 'la operación',
+    bool requireHttps = false,
   }) async {
     if (!remoteCallsEnabled) {
       throw RemoteCallsDisabledException(operation);
     }
-    if (_syncGlobalConfig &&
+    if (!requireHttps &&
+        _syncGlobalConfig &&
         _dio.options.baseUrl != AppConfig.activeApiBaseUrl) {
       _dio.options.baseUrl = AppConfig.activeApiBaseUrl;
     }
     try {
       return await request();
     } on DioException catch (error) {
-      if (_shouldTryFallback(error)) {
+      if (!requireHttps && _shouldTryFallback(error)) {
         final fallback = _fallbackBaseUrl!;
         _dio.options.baseUrl = fallback;
         try {

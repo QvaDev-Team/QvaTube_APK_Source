@@ -500,7 +500,9 @@ class PlanInfo {
     this.key,
     this.name,
     this.priceCup,
-    this.priceUsd,
+    this.cardPriceUsd,
+    this.cardDays,
+    this.cardPaymentUrl,
     this.downloadLimit,
     this.streamLimit,
     this.compressedLimit,
@@ -518,7 +520,9 @@ class PlanInfo {
       key: json['key'] as String?,
       name: json['name'] as String?,
       priceCup: (json['price_cup'] as num?)?.toDouble(),
-      priceUsd: (json['price_usd'] as num?)?.toDouble(),
+      cardPriceUsd: (json['card_price_usd'] as num?)?.toDouble(),
+      cardDays: (json['card_days'] as num?)?.toInt(),
+      cardPaymentUrl: json['card_payment_url'] as String?,
       downloadLimit: (json['download_limit'] as num?)?.toInt(),
       streamLimit: (json['stream_limit'] as num?)?.toInt(),
       compressedLimit: (json['compressed_limit'] as num?)?.toInt(),
@@ -535,7 +539,9 @@ class PlanInfo {
   final String? key;
   final String? name;
   final double? priceCup;
-  final double? priceUsd;
+  final double? cardPriceUsd;
+  final int? cardDays;
+  final String? cardPaymentUrl;
   final int? downloadLimit;
   final int? streamLimit;
   final int? compressedLimit;
@@ -546,6 +552,34 @@ class PlanInfo {
   final int? cupMaxWeeks;
   final int? cupDiscountMinWeeks;
   final double? cupDiscountRate;
+
+  bool get hasCardOffer => key == 'ultra' && (cardPriceUsd ?? 0) > 0;
+
+  Uri? get cardCheckoutUri {
+    if (!hasCardOffer) return null;
+    final uri = Uri.tryParse(cardPaymentUrl ?? '');
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty) {
+      return null;
+    }
+    return uri;
+  }
+
+  String get cardOffer {
+    final price = cardPriceUsd ?? 0;
+    final amount = price == price.roundToDouble()
+        ? price.toStringAsFixed(0)
+        : price.toStringAsFixed(2);
+    final days = cardDays ?? 0;
+    final duration = days == 90
+        ? ' por 3 meses (90 días)'
+        : days > 0
+        ? ' por $days ${days == 1 ? 'día' : 'días'}'
+        : '';
+    return '\$$amount USD$duration';
+  }
 }
 
 /// Consumo del plan del usuario (`GET /api/plans/me`).
@@ -613,6 +647,8 @@ class PlanUsage {
 class PendingPlanRequest {
   const PendingPlanRequest({
     required this.planKey,
+    this.id,
+    this.createdAt,
     this.method,
     this.weeks,
     this.totalCup,
@@ -621,6 +657,8 @@ class PendingPlanRequest {
   factory PendingPlanRequest.fromJson(Map<String, dynamic> json) {
     return PendingPlanRequest(
       planKey: json['plan_key']?.toString() ?? '',
+      id: (json['id'] as num?)?.toInt(),
+      createdAt: json['created_at']?.toString(),
       method: json['method']?.toString(),
       weeks: (json['weeks'] as num?)?.toInt(),
       totalCup: (json['total_cup'] as num?)?.toInt(),
@@ -628,13 +666,13 @@ class PendingPlanRequest {
   }
 
   final String planKey;
+  final int? id;
+  final String? createdAt;
 
-  /// `transfermovil` (CUP), `qvapay` o `mobile_balance`.
+  /// `transfermovil` (CUP), `tropipay` o `mobile_balance`.
   final String? method;
   final int? weeks;
   final int? totalCup;
-
-  bool get isQvaPay => method == 'qvapay';
 }
 
 /// Notificación del usuario (`GET /api/notifications`).

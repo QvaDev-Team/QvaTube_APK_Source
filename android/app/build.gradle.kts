@@ -96,6 +96,7 @@ flutter {
 }
 
 dependencies {
+    implementation("androidx.browser:browser:1.8.0")
     // Comprobación periódica de actualizaciones en segundo plano (UpdateCheckWorker).
     implementation("androidx.work:work-runtime-ktx:2.10.0")
 }

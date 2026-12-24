@@ -242,10 +242,13 @@ class CatalogApi {
   }
 
   /// GET /api/notifications
-  Future<({List<NotificationItem> items, int unread})> notifications() async {
+  Future<({List<NotificationItem> items, int unread})> notifications({
+    bool requireHttps = false,
+  }) async {
     final response = await _client.get(
       Endpoints.notifications.notifications,
       operation: 'las notificaciones',
+      requireHttps: requireHttps,
     );
     final data = _map(response.data);
     final rawItems = data['items'];
@@ -294,6 +297,7 @@ class CatalogApi {
     final response = await _client.get(
       Endpoints.plans.plans,
       operation: 'el catálogo de planes',
+      requireHttps: true,
     );
     return _list(response.data).map(PlanInfo.fromJson).toList();
   }
@@ -351,33 +355,31 @@ class CatalogApi {
   }
 
   /// GET /api/plans/me con la solicitud de pago pendiente completa.
-  /// Sin sesión (401) devuelve todo `null`.
   Future<({PlanUsage? usage, PendingPlanRequest? pending})> planStatus() async {
-    try {
-      final response = await _client.get(
-        Endpoints.plans.me,
-        operation: 'el estado de tu suscripción',
-      );
-      final data = _map(response.data);
-      final usage = data['usage'];
-      final pending = data['pending_request'];
-      return (
-        usage: usage is Map
-            ? PlanUsage.fromJson(Map<String, dynamic>.from(usage))
-            : null,
-        pending: pending is Map
-            ? PendingPlanRequest.fromJson(Map<String, dynamic>.from(pending))
-            : null,
-      );
-    } on ApiException catch (error) {
-      if (error.statusCode == 401) return (usage: null, pending: null);
-      rethrow;
-    }
+    final response = await _client.get(
+      Endpoints.plans.me,
+      operation: 'el estado de tu suscripción',
+      requireHttps: true,
+    );
+    final data = _map(response.data);
+    final usage = data['usage'];
+    final pending = data['pending_request'];
+    return (
+      usage: usage is Map
+          ? PlanUsage.fromJson(Map<String, dynamic>.from(usage))
+          : null,
+      pending: pending is Map
+          ? PendingPlanRequest.fromJson(Map<String, dynamic>.from(pending))
+          : null,
+    );
   }
 
   /// POST /api/plans/upload-proof (multipart `photo`)
   /// Pre-sube la captura del pago y devuelve el `upload_token`.
-  Future<String> uploadPlanProof(String photoPath) async {
+  Future<String> uploadPlanProof(
+    String photoPath, {
+    bool requireHttps = false,
+  }) async {
     final response = await _client.postForm(
       Endpoints.plans.uploadProof,
       formData: FormData.fromMap(<String, dynamic>{
@@ -387,6 +389,7 @@ class CatalogApi {
         ),
       }),
       operation: 'la subida de la captura',
+      requireHttps: requireHttps,
     );
     final token = _map(response.data)['upload_token']?.toString();
     if (token == null || token.isEmpty) {
@@ -450,25 +453,32 @@ class CatalogApi {
     );
   }
 
-  /// POST /api/plans/subscribe-qvapay → URL de pago de QvaPay.
-  Future<String> subscribeQvaPay(String planKey) async {
+  /// POST /api/plans/subscribe-tropipay (solo Ultra).
+  Future<int?> subscribeTropipay({
+    required String uploadToken,
+    required String payer,
+  }) async {
     final response = await _client.post(
-      Endpoints.plans.subscribeQvapay,
-      body: <String, dynamic>{'plan_key': planKey},
-      operation: 'el pago con QvaPay',
+      Endpoints.plans.subscribeTropipay,
+      body: <String, dynamic>{'upload_token': uploadToken, 'payer': payer},
+      operation: 'el envío del comprobante de TropiPay',
+      requireHttps: true,
     );
-    final url = _map(response.data)['payment_url']?.toString();
-    if (url == null || url.isEmpty) {
-      throw const ApiException('No se pudo iniciar el pago con QvaPay');
+    final data = _map(response.data);
+    if (data['ok'] != true) {
+      throw ApiException(
+        data['error']?.toString() ?? 'No se pudo enviar el comprobante.',
+      );
     }
-    return url;
+    return (data['request_id'] as num?)?.toInt();
   }
 
   /// POST /api/plans/cancel-pending
-  Future<void> cancelPendingPlan() async {
+  Future<void> cancelPendingPlan({bool requireHttps = false}) async {
     await _client.post(
       Endpoints.plans.cancelPending,
       operation: 'la cancelación de la solicitud',
+      requireHttps: requireHttps,
     );
   }
 

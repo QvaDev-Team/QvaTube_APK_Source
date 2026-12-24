@@ -31,6 +31,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -420,12 +421,26 @@ class MainActivity : FlutterActivity() {
             .platformViewsController
             .registry
             .registerViewFactory("qvatube/webview", EmbeddedWebViewFactory(this))
+        flutterEngine.platformViewsController.registry
+            .registerViewFactory("qvatube/card-checkout", CardCheckoutViewFactory())
 
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
         methodChannel = channel
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "pickImage" -> pickImage(result)
+                "openCardCheckout" -> {
+                    val url = call.argument<String>("url")
+                    val uri = url?.let(Uri::parse)
+                    if (uri?.scheme != "https" || uri.host.isNullOrBlank()) {
+                        result.success(false)
+                    } else {
+                        val opened = runCatching {
+                            CustomTabsIntent.Builder().build().launchUrl(this, uri)
+                        }.isSuccess
+                        result.success(opened || openExternalUrl(uri.toString()))
+                    }
+                }
                 "openUrl" -> {
                     val url = call.argument<String>("url")
                     if (url.isNullOrBlank()) {

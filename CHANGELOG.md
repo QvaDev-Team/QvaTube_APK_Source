@@ -1,5 +1,8 @@
 # Novedades de QvaTube
 
+## 2.3.6
+- Paga QvaTube Ultra con tarjeta a través de TropiPay. Envía tu comprobante desde la app y consulta el resultado de la revisión en la pantalla de planes.
+
 ## 2.3.5
 - La barra de navegación se oculta al abrir una ficha y puedes desplazarte hasta la última versión de la película.
 - Cambia de resolución conservando tu posición de reproducción. La app comprueba que el nuevo archivo haya retomado el minuto correcto antes de continuar.

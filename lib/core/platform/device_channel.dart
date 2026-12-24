@@ -602,6 +602,21 @@ abstract final class DeviceChannel {
     }
   }
 
+  /// Abre el pago con el navegador del sistema para las verificaciones del banco.
+  static Future<bool> openCardCheckout(Uri uri) async {
+    if (!Platform.isAndroid) return openUrl(uri.toString());
+    try {
+      return await _channel.invokeMethod<bool>('openCardCheckout', {
+            'url': uri.toString(),
+          }) ??
+          false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return openUrl(uri.toString());
+    }
+  }
+
   /// Escritorio: abre [target] (URL o ruta de archivo) con el programa
   /// predeterminado: `xdg-open` (Linux), `open` (macOS) o el shell de
   /// Windows (`rundll32 url.dll`, que no pasa por `cmd` y así no interpreta

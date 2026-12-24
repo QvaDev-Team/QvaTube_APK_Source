@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,7 +14,9 @@ import '../../catalog/application/catalog_providers.dart';
 import '../../catalog/domain/catalog_models.dart';
 
 /// Forma de pago de un plan.
-enum PlanPaymentMethod { transfermovil, qvapay, mobileBalance }
+enum PlanPaymentMethod { transfermovil, tropipay, mobileBalance }
+
+typedef PlanPaymentOutcome = ({PendingPlanRequest? request, String? conflict});
 
 /// Precio fijo del plan Ultra pagado con Saldo Móvil (1 mes), igual que la web.
 const int mobileBalancePriceCup = 120;
@@ -43,9 +47,7 @@ const String _transfermovilQrCard = '9238129977296526';
 bool _qrMatchesCard(String? card) =>
     card != null && card.replaceAll(RegExp(r'\D'), '') == _transfermovilQrCard;
 
-/// Formulario de pago por Transfermóvil (CUP, con semanas y descuento) o por
-/// Saldo Móvil (solo Ultra). Devuelve `true` al hacer `pop` si la solicitud
-/// se envió: la pantalla de planes pasa entonces a "Revisando tu pago".
+/// Pago por Transfermóvil, Saldo Móvil o tarjeta con TropiPay.
 ///
 /// La captura se sube en cuanto se elige (`POST /api/plans/upload-proof`) para
 /// que "Enviar comprobante" solo confirme con el token y se sienta inmediato
@@ -69,16 +71,19 @@ enum _UploadState { idle, uploading, ready, error }
 class _PlanPaymentScreenState extends ConsumerState<PlanPaymentScreen> {
   static const int _maxPhotoBytes = 8 * 1024 * 1024;
 
-  final _phoneController = TextEditingController();
+  final _payerController = TextEditingController();
   late int _weeks = widget.plan.cupMinWeeks ?? 1;
   String? _photoPath;
   String? _uploadToken;
   Future<void>? _uploadFuture;
   _UploadState _uploadState = _UploadState.idle;
   bool _submitting = false;
+  bool _pickingPhoto = false;
+  bool _showReceiptForm = false;
   String? _error;
 
   bool get _isMobileBalance => widget.method == PlanPaymentMethod.mobileBalance;
+  bool get _isCard => widget.method == PlanPaymentMethod.tropipay;
   int get _minWeeks => widget.plan.cupMinWeeks ?? 1;
   int get _maxWeeks => widget.plan.cupMaxWeeks ?? 52;
   int get _discountMinWeeks => widget.plan.cupDiscountMinWeeks ?? 4;
@@ -86,7 +91,7 @@ class _PlanPaymentScreenState extends ConsumerState<PlanPaymentScreen> {
 
   @override
   void dispose() {
-    _phoneController.dispose();
+    _payerController.dispose();
     super.dispose();
   }
 
@@ -95,24 +100,36 @@ class _PlanPaymentScreenState extends ConsumerState<PlanPaymentScreen> {
   }
 
   Future<void> _pickPhoto() async {
-    final path = await DeviceChannel.pickImage();
-    if (!mounted || path == null || path.isEmpty) return;
-    if (File(path).lengthSync() > _maxPhotoBytes) {
-      setState(() => _error = 'La imagen no puede superar los 8 MB.');
-      return;
+    if (_pickingPhoto || _submitting) return;
+    setState(() => _pickingPhoto = true);
+    try {
+      final path = await DeviceChannel.pickImage();
+      if (!mounted || path == null || path.isEmpty) return;
+      final bytes = await File(path).length();
+      if (!mounted) return;
+      if (bytes > _maxPhotoBytes) {
+        setState(() => _error = 'La imagen no puede superar los 8 MB.');
+        return;
+      }
+      setState(() {
+        _photoPath = path;
+        _uploadToken = null;
+        _uploadState = _UploadState.uploading;
+        _error = null;
+      });
+      _uploadFuture = _upload(path);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'No se pudo leer la captura.');
+    } finally {
+      if (mounted) setState(() => _pickingPhoto = false);
     }
-    setState(() {
-      _photoPath = path;
-      _uploadToken = null;
-      _uploadState = _UploadState.uploading;
-      _error = null;
-    });
-    _uploadFuture = _upload(path);
   }
 
   Future<void> _upload(String path) async {
     try {
-      final token = await ref.read(catalogApiProvider).uploadPlanProof(path);
+      final token = await ref
+          .read(catalogApiProvider)
+          .uploadPlanProof(path, requireHttps: _isCard);
       if (!mounted || _photoPath != path) return;
       setState(() {
         _uploadToken = token;
@@ -125,9 +142,16 @@ class _PlanPaymentScreenState extends ConsumerState<PlanPaymentScreen> {
   }
 
   Future<void> _submit() async {
-    if (_submitting) return;
+    if (_submitting || _pickingPhoto) return;
     final photo = _photoPath;
-    final senderPhone = _phoneController.text.trim();
+    final payer = _payerController.text.trim();
+
+    if (_isCard && (payer.runes.length < 3 || payer.runes.length > 80)) {
+      setState(
+        () => _error = 'Escribe un nombre o correo de 3 a 80 caracteres.',
+      );
+      return;
+    }
 
     if (_isMobileBalance) {
       final destination = _destinationPhone;
@@ -137,8 +161,8 @@ class _PlanPaymentScreenState extends ConsumerState<PlanPaymentScreen> {
         );
         return;
       }
-      final digits = senderPhone.replaceAll(RegExp(r'\D'), '');
-      if (!RegExp(r'^[+]?[-()\s\d]{7,20}$').hasMatch(senderPhone) ||
+      final digits = payer.replaceAll(RegExp(r'\D'), '');
+      if (!RegExp(r'^[+]?[-()\s\d]{7,20}$').hasMatch(payer) ||
           digits.length < 7) {
         setState(
           () => _error = 'Introduce el número de teléfono del comprobante.',
@@ -156,13 +180,28 @@ class _PlanPaymentScreenState extends ConsumerState<PlanPaymentScreen> {
       _error = null;
     });
     final api = ref.read(catalogApiProvider);
+    int? requestId;
+    final now = DateTime.now();
+    final submittedAt = DateTime.fromMillisecondsSinceEpoch(
+      now.millisecondsSinceEpoch ~/ 1000 * 1000,
+      isUtc: true,
+    ).toIso8601String();
     try {
       if (_uploadState == _UploadState.uploading) await _uploadFuture;
-      if (_isMobileBalance) {
+      if (!mounted) return;
+      if (_isCard) {
+        final token =
+            _uploadToken ??
+            await api.uploadPlanProof(photo, requireHttps: true);
+        requestId = await api.subscribeTropipay(
+          uploadToken: token,
+          payer: payer,
+        );
+      } else if (_isMobileBalance) {
         final token = _uploadToken ?? await api.uploadPlanProof(photo);
         await api.subscribeMobileBalance(
           uploadToken: token,
-          senderPhone: senderPhone,
+          senderPhone: payer,
         );
       } else {
         // Sin token (falló la pre-subida) se manda la foto en el mismo POST.
@@ -174,12 +213,34 @@ class _PlanPaymentScreenState extends ConsumerState<PlanPaymentScreen> {
         );
       }
       if (!mounted) return;
-      Navigator.of(context).pop(true);
+      Navigator.of(context).pop<PlanPaymentOutcome>((
+        request: PendingPlanRequest(
+          id: requestId,
+          planKey: widget.plan.key!,
+          method: switch (widget.method) {
+            PlanPaymentMethod.transfermovil => 'transfermovil',
+            PlanPaymentMethod.tropipay => 'tropipay',
+            PlanPaymentMethod.mobileBalance => 'mobile_balance',
+          },
+          createdAt: submittedAt,
+          weeks: _isCard || _isMobileBalance ? null : _weeks,
+        ),
+        conflict: null,
+      ));
     } on ApiException catch (error) {
       if (!mounted) return;
+      if (error.statusCode == 409) {
+        Navigator.of(context)
+            .pop<PlanPaymentOutcome>((request: null, conflict: error.message));
+        return;
+      }
       setState(() {
         _submitting = false;
         _error = error.message;
+        if (error.statusCode == 410) {
+          _uploadToken = null;
+          _uploadState = _UploadState.error;
+        }
       });
     } catch (_) {
       if (!mounted) return;
@@ -195,6 +256,72 @@ class _PlanPaymentScreenState extends ConsumerState<PlanPaymentScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_isCard && !_showReceiptForm) return _buildCardCheckout(context);
+    return PopScope(canPop: !_submitting, child: _buildReceiptForm(context));
+  }
+
+  Widget _buildCardCheckout(BuildContext context) {
+    final uri = widget.plan.cardCheckoutUri;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Pagar QvaTube Ultra')),
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) => ListView(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+            children: [
+              _InfoBox(
+                children: [Text('${widget.plan.cardOffer} con tarjeta.')],
+              ),
+              const SizedBox(height: 14),
+              if (uri != null && Platform.isAndroid)
+                SizedBox(
+                  height: (constraints.maxHeight - 230).clamp(200.0, 900.0),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(AppRadii.lg),
+                    child: AndroidView(
+                      viewType: 'qvatube/card-checkout',
+                      creationParams: {'url': uri.toString()},
+                      creationParamsCodec: const StandardMessageCodec(),
+                      gestureRecognizers: {
+                        Factory<EagerGestureRecognizer>(
+                          EagerGestureRecognizer.new,
+                        ),
+                      },
+                    ),
+                  ),
+                ),
+              if (uri != null)
+                TextButton.icon(
+                  icon: const Icon(Icons.open_in_new),
+                  label: const Text('Abrir en el navegador'),
+                  onPressed: () async {
+                    final opened = await DeviceChannel.openCardCheckout(uri);
+                    if (!opened && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('No se pudo abrir el navegador.'),
+                        ),
+                      );
+                    }
+                  },
+                ),
+              ElevatedButton(
+                onPressed: () => setState(() => _showReceiptForm = true),
+                child: const Text('Ya pagué, enviar comprobante'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                child: const Text('Volver'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildReceiptForm(BuildContext context) {
     final config = ref.watch(siteConfigProvider).value;
     final plan = widget.plan;
     final cup = computeCupTotal(
@@ -212,110 +339,140 @@ class _PlanPaymentScreenState extends ConsumerState<PlanPaymentScreen> {
           icon: const Icon(Icons.arrow_back),
         ),
         title: Text(
-          _isMobileBalance ? 'Pagar QvaTube Ultra' : 'Pagar ${plan.name ?? ''}',
+          _isCard || _isMobileBalance
+              ? 'Pagar QvaTube Ultra'
+              : 'Pagar ${plan.name ?? ''}',
         ),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
         children: [
-          if (!_isMobileBalance) ...[
-            _WeeksPicker(
-              weeks: _weeks,
-              onChanged: _setWeeks,
-              discountMinWeeks: _discountMinWeeks,
-              discountPct: (_discountRate * 100).round(),
+          if (_isCard) ...[
+            _InfoBox(children: [Text('Pago con tarjeta · ${plan.cardOffer}.')]),
+            const SizedBox(height: 10),
+            const _Warning(
+              text:
+                  'Escribe el nombre o correo que usaste al pagar. Lo usamos '
+                  'para ubicar el pago y activar tu plan.',
             ),
-            const SizedBox(height: 14),
-          ],
-          _InfoBox(
-            trailing: !_isMobileBalance && _qrMatchesCard(config?.paymentCard)
-                ? const _TransfermovilQr()
-                : null,
-            children: _isMobileBalance
-                ? [
-                    Text.rich(
-                      TextSpan(
-                        text: 'Transfiere ',
-                        children: [
-                          _bold('$mobileBalancePriceCup CUP'),
-                          const TextSpan(text: ' de saldo móvil por 1 mes a:'),
-                        ],
-                      ),
-                    ),
-                    _CopyRow(
-                      label: 'Número a recargar',
-                      value: config?.mobileBalancePhone ?? '',
-                    ),
-                  ]
-                : [
-                    Text.rich(
-                      TextSpan(
-                        text: 'Transfiere ',
-                        children: [
-                          _bold('${cup.total} CUP'),
-                          const TextSpan(text: ' por Transfermóvil a:'),
-                        ],
-                      ),
-                    ),
-                    _CopyRow(
-                      label: 'Tarjeta',
-                      value: config?.paymentCard ?? '',
-                    ),
-                    _CopyRow(
-                      label: 'Número de confirmación',
-                      value: config?.paymentPhone ?? '',
-                    ),
-                    Text.rich(
-                      TextSpan(
-                        text: 'A nombre de: ',
-                        children: [_bold(config?.paymentName ?? 'QvaTube')],
-                      ),
-                    ),
-                  ],
-          ),
-          const SizedBox(height: 10),
-          _Warning(
-            text: _isMobileBalance
-                ? 'Escribe abajo el número de teléfono del comprobante: lo '
-                      'usamos para ubicar tu recarga y activar tu plan.'
-                : 'Usa ese número de confirmación para el pago: es la única '
-                      'forma que tenemos de contactarte si hay algún problema.',
-          ),
-          if (!_isMobileBalance && _weeks > 1) ...[
-            const SizedBox(height: 8),
-            Text(
-              cup.discounted
-                  ? 'Son $_weeks semanas — ${cup.total} CUP en vez de '
-                        '${((plan.priceCup ?? 0) * _weeks).round()} CUP '
-                        '(${(_discountRate * 100).round()}% off aplicado).'
-                  : 'Son $_weeks semanas de '
-                        '${(plan.priceCup ?? 0).round()} CUP cada una.',
-              style: AppTextStyles.body(
-                fontSize: 12,
-                color: cup.discounted
-                    ? AppColors.success
-                    : AppColors.textSecondary,
-              ),
-            ),
-          ],
-          if (_isMobileBalance) ...[
             const SizedBox(height: 14),
             TextField(
-              controller: _phoneController,
-              keyboardType: TextInputType.phone,
-              maxLength: 20,
+              controller: _payerController,
+              enabled: !_submitting,
+              maxLength: 80,
+              textInputAction: TextInputAction.done,
               decoration: const InputDecoration(
+                labelText: 'Nombre o correo del pago',
                 counterText: '',
-                labelText: 'Número de teléfono del comprobante',
-                hintText: 'Número desde el que recargaste',
               ),
             ),
+          ] else ...[
+            if (!_isMobileBalance) ...[
+              _WeeksPicker(
+                weeks: _weeks,
+                onChanged: _setWeeks,
+                discountMinWeeks: _discountMinWeeks,
+                discountPct: (_discountRate * 100).round(),
+              ),
+              const SizedBox(height: 14),
+            ],
+            _InfoBox(
+              trailing: !_isMobileBalance && _qrMatchesCard(config?.paymentCard)
+                  ? const _TransfermovilQr()
+                  : null,
+              children: _isMobileBalance
+                  ? [
+                      Text.rich(
+                        TextSpan(
+                          text: 'Transfiere ',
+                          children: [
+                            _bold('$mobileBalancePriceCup CUP'),
+                            const TextSpan(
+                              text: ' de saldo móvil por 1 mes a:',
+                            ),
+                          ],
+                        ),
+                      ),
+                      _CopyRow(
+                        label: 'Número a recargar',
+                        value: config?.mobileBalancePhone ?? '',
+                      ),
+                    ]
+                  : [
+                      Text.rich(
+                        TextSpan(
+                          text: 'Transfiere ',
+                          children: [
+                            _bold('${cup.total} CUP'),
+                            const TextSpan(text: ' por Transfermóvil a:'),
+                          ],
+                        ),
+                      ),
+                      _CopyRow(
+                        label: 'Tarjeta',
+                        value: config?.paymentCard ?? '',
+                      ),
+                      _CopyRow(
+                        label: 'Número de confirmación',
+                        value: config?.paymentPhone ?? '',
+                      ),
+                      Text.rich(
+                        TextSpan(
+                          text: 'A nombre de: ',
+                          children: [_bold(config?.paymentName ?? 'QvaTube')],
+                        ),
+                      ),
+                    ],
+            ),
+            const SizedBox(height: 10),
+            _Warning(
+              text: _isMobileBalance
+                  ? 'Escribe abajo el número de teléfono del comprobante: lo '
+                        'usamos para ubicar tu recarga y activar tu plan.'
+                  : 'Usa ese número de confirmación para el pago: es la única '
+                        'forma que tenemos de contactarte si hay algún problema.',
+            ),
+            if (!_isMobileBalance && _weeks > 1) ...[
+              const SizedBox(height: 8),
+              Text(
+                cup.discounted
+                    ? 'Son $_weeks semanas — ${cup.total} CUP en vez de '
+                          '${((plan.priceCup ?? 0) * _weeks).round()} CUP '
+                          '(${(_discountRate * 100).round()}% off aplicado).'
+                    : 'Son $_weeks semanas de '
+                          '${(plan.priceCup ?? 0).round()} CUP cada una.',
+                style: AppTextStyles.body(
+                  fontSize: 12,
+                  color: cup.discounted
+                      ? AppColors.success
+                      : AppColors.textSecondary,
+                ),
+              ),
+            ],
+            if (_isMobileBalance) ...[
+              const SizedBox(height: 14),
+              TextField(
+                controller: _payerController,
+                keyboardType: TextInputType.phone,
+                maxLength: 20,
+                decoration: const InputDecoration(
+                  counterText: '',
+                  labelText: 'Número de teléfono del comprobante',
+                  hintText: 'Número desde el que recargaste',
+                ),
+              ),
+            ],
           ],
           const SizedBox(height: 14),
           _PhotoPicker(
             path: _photoPath,
             state: _uploadState,
-            onTap: _submitting ? null : _pickPhoto,
+            onTap:
+                _submitting ||
+                    _pickingPhoto ||
+                    _uploadState == _UploadState.uploading
+                ? null
+                : _pickPhoto,
           ),
           if (_error != null) ...[
             const SizedBox(height: 10),
@@ -331,7 +488,7 @@ class _PlanPaymentScreenState extends ConsumerState<PlanPaymentScreen> {
           SizedBox(
             height: 46,
             child: ElevatedButton(
-              onPressed: _submitting ? null : _submit,
+              onPressed: _submitting || _pickingPhoto ? null : _submit,
               child: Text(_submitting ? 'Enviando…' : 'Enviar comprobante'),
             ),
           ),

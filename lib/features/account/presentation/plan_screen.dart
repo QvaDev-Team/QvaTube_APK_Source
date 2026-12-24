@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
-import '../../../core/platform/device_channel.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text.dart';
 import '../../auth/presentation/providers/auth_controller.dart';
@@ -12,14 +11,6 @@ import '../../catalog/application/catalog_providers.dart';
 import '../../catalog/domain/catalog_models.dart';
 import 'plan_payment_screen.dart';
 
-/// Plan y suscripción.
-///
-/// - `GET /api/plans`: catálogo de planes con límites y precios.
-/// - `GET /api/plans/me`: plan actual y solicitud de pago pendiente.
-/// - Pago por Transfermóvil (CUP), QvaPay (USD) o Saldo Móvil (solo Ultra):
-///   ver [PlanPaymentScreen] y [_PlanScreenState._startQvaPay].
-/// - Mientras hay un pago en revisión se sondea `/api/plans/me` cada 4 s
-///   (igual que la web) para mostrar el resultado en cuanto se resuelve.
 class PlanScreen extends ConsumerStatefulWidget {
   const PlanScreen({super.key});
 
@@ -31,9 +22,12 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
   static const _pollInterval = Duration(seconds: 4);
 
   bool _loadingStatus = true;
+  bool _checkingStatus = false;
+  bool _canceling = false;
+  String? _statusError;
   PlanUsage? _usage;
   PendingPlanRequest? _pending;
-  ({bool approved, PendingPlanRequest request})? _result;
+  ({NotificationItem? notification, PendingPlanRequest request})? _result;
   Timer? _pollTimer;
 
   @override
@@ -48,63 +42,75 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
     super.dispose();
   }
 
-  Future<void> _refreshStatus() async {
+  bool get _isVisible =>
+      mounted &&
+      ModalRoute.of(context)?.isCurrent == true &&
+      (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) ==
+          AppLifecycleState.resumed;
+
+  Future<void> _refreshStatus({bool fromPoll = false}) async {
+    if (_checkingStatus || _canceling) return;
+    _checkingStatus = true;
+    final previous = _pending;
+    final api = ref.read(catalogApiProvider);
     try {
-      final status = await ref.read(catalogApiProvider).planStatus();
-      if (!mounted) return;
+      final status = await api.planStatus();
+      if (!mounted || (fromPoll && !_isVisible)) return;
+      final resolved = previous != null && status.pending == null;
+      final notification = resolved
+          ? findPlanDecision(
+              (await api.notifications(requireHttps: true)).items,
+              previous,
+            )
+          : null;
+      if (!mounted || (fromPoll && !_isVisible)) return;
       setState(() {
         _usage = status.usage;
         _pending = status.pending;
-        _loadingStatus = false;
+        _statusError = null;
+        if (resolved) _result = (notification: notification, request: previous);
       });
-      if (status.pending != null) _startPolling();
+      if (resolved) {
+        ref.invalidate(planUsageProvider);
+        ref.invalidate(notificationsProvider);
+        unawaited(ref.read(authControllerProvider.notifier).restoreSession());
+      }
+    } on ApiException catch (error) {
+      if (!mounted || fromPoll) return;
+      final guest =
+          error.statusCode == 401 &&
+          !ref.read(authControllerProvider).isAuthenticated;
+      setState(() => _statusError = guest ? null : error.message);
     } catch (_) {
-      if (!mounted) return;
-      setState(() => _loadingStatus = false);
-    }
-  }
-
-  void _startPolling() {
-    _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(_pollInterval, (_) => _poll());
-  }
-
-  Future<void> _poll() async {
-    final pending = _pending;
-    if (pending == null) {
-      _pollTimer?.cancel();
-      return;
-    }
-    final ({PlanUsage? usage, PendingPlanRequest? pending}) status;
-    try {
-      status = await ref.read(catalogApiProvider).planStatus();
-    } catch (_) {
-      return; // red caída momentáneamente: se reintenta en el próximo tick
-    }
-    if (!mounted || status.pending != null) return;
-
-    // La solicitud se resolvió: si el plan efectivo es el pedido, se aprobó.
-    _pollTimer?.cancel();
-    setState(() {
-      _usage = status.usage;
-      _pending = null;
-      _result = (
-        approved: status.usage?.plan == pending.planKey,
-        request: pending,
+      if (!mounted || fromPoll) return;
+      setState(
+        () => _statusError = 'No se pudo consultar el estado de tu plan.',
       );
-    });
-    ref.invalidate(planUsageProvider);
-    ref.read(authControllerProvider.notifier).restoreSession();
+    } finally {
+      _checkingStatus = false;
+      if (mounted) {
+        if (_loadingStatus) setState(() => _loadingStatus = false);
+        if (_pending == null) {
+          _pollTimer?.cancel();
+          _pollTimer = null;
+        } else {
+          _pollTimer ??= Timer.periodic(_pollInterval, (_) {
+            if (_isVisible) unawaited(_refreshStatus(fromPoll: true));
+          });
+        }
+      }
+    }
   }
 
   Future<void> _cancelPending() async {
+    if (_checkingStatus || _canceling) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Cancelar solicitud'),
         content: const Text(
-          '¿Cancelar esta solicitud de pago? Si ya pagaste, espera aquí en '
-          'vez de esto: se confirma sola.',
+          '¿Cancelar esta solicitud? Si ya pagaste, conserva la solicitud '
+          'y espera el resultado de la revisión.',
         ),
         actions: [
           TextButton(
@@ -119,78 +125,48 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    _pollTimer?.cancel();
+    setState(() => _canceling = true);
     try {
-      await ref.read(catalogApiProvider).cancelPendingPlan();
-    } catch (_) {
-      // Se vuelve a consultar el estado igualmente.
+      await ref
+          .read(catalogApiProvider)
+          .cancelPendingPlan(requireHttps: _pending?.method == 'tropipay');
+      if (!mounted) return;
+      setState(() {
+        _pending = null;
+        _loadingStatus = true;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.message)));
+    } finally {
+      if (mounted) setState(() => _canceling = false);
     }
-    if (!mounted) return;
-    setState(() => _loadingStatus = true);
-    await _refreshStatus();
+    if (mounted) await _refreshStatus();
   }
 
   Future<void> _openPayment(PlanInfo plan, PlanPaymentMethod method) async {
-    final submitted = await Navigator.of(context).push<bool>(
+    if (_loadingStatus || _checkingStatus) return;
+    if (method == PlanPaymentMethod.tropipay) {
+      setState(() => _loadingStatus = true);
+      await _refreshStatus();
+      if (!mounted || _pending != null || _statusError != null) return;
+    }
+    final outcome = await Navigator.of(context).push<PlanPaymentOutcome>(
       MaterialPageRoute(
         builder: (context) => PlanPaymentScreen(plan: plan, method: method),
       ),
     );
-    if (submitted == true && mounted) {
-      setState(() => _loadingStatus = true);
-      await _refreshStatus();
+    if (!mounted || outcome == null) return;
+    if (outcome.conflict case final message?) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     }
-  }
-
-  Future<void> _startQvaPay(PlanInfo plan) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Pagar con QvaPay'),
-        content: Text(
-          'Vas a pagar \$${_formatPrice(plan.priceUsd)} USD (1 mes) en la web '
-          'de QvaPay.\n\nSi no tienes cuenta ahí, te va a pedir crear una '
-          'gratis (rápido, con correo) antes de poder completar el pago — así '
-          'funciona QvaPay, es normal.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Volver'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Continuar a QvaPay'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.showSnackBar(
-      const SnackBar(content: Text('Generando factura de QvaPay...')),
-    );
-    try {
-      final url = await ref.read(catalogApiProvider).subscribeQvaPay(plan.key!);
-      await DeviceChannel.openUrl(url);
-      if (!mounted) return;
-      messenger.hideCurrentSnackBar();
-      setState(() {
-        _pending = PendingPlanRequest(planKey: plan.key!, method: 'qvapay');
-      });
-      _startPolling();
-    } on ApiException catch (error) {
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(error.message)));
-    } catch (_) {
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(content: Text('No se pudo iniciar el pago con QvaPay')),
-        );
-    }
+    setState(() {
+      _pending = outcome.request;
+      _loadingStatus = true;
+    });
+    await _refreshStatus();
   }
 
   @override
@@ -202,15 +178,37 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
     Widget body;
     if (_loadingStatus) {
       body = const Center(child: CircularProgressIndicator(strokeWidth: 2));
+    } else if (_statusError != null && _pending == null) {
+      body = Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(_statusError!, textAlign: TextAlign.center),
+              TextButton(
+                onPressed: () {
+                  setState(() => _loadingStatus = true);
+                  unawaited(_refreshStatus());
+                },
+                child: const Text('Reintentar'),
+              ),
+            ],
+          ),
+        ),
+      );
     } else if (_result != null) {
       body = _PaymentResultView(
-        approved: _result!.approved,
+        notification: _result!.notification,
         request: _result!.request,
         usage: _usage,
         onDone: () => setState(() => _result = null),
       );
     } else if (_pending != null) {
-      body = _PendingView(pending: _pending!, onCancel: _cancelPending);
+      body = _PendingView(
+        pending: _pending!,
+        onCancel: _canceling ? null : _cancelPending,
+      );
     } else {
       body = RefreshIndicator(
         color: AppColors.accent,
@@ -247,8 +245,11 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                 padding: EdgeInsets.symmetric(vertical: 24),
                 child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
               ),
-              error: (error, stack) =>
-                  const Text('No se pudo cargar el catálogo de planes.'),
+              error: (error, stack) => Text(
+                error is ApiException
+                    ? error.message
+                    : 'No se pudo cargar el catálogo de planes.',
+              ),
               data: (items) => Column(
                 children: [
                   for (final plan in items)
@@ -256,9 +257,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                       plan: plan,
                       isCurrent: _usage?.plan == plan.key,
                       enabled: isLoggedIn,
-                      onPay: (method) => method == PlanPaymentMethod.qvapay
-                          ? _startQvaPay(plan)
-                          : _openPayment(plan, method),
+                      onPay: (method) => _openPayment(plan, method),
                     ),
                 ],
               ),
@@ -324,11 +323,7 @@ class _CurrentPlanCard extends StatelessWidget {
               usage.streamsUsed,
               usage.streamLimit,
             ),
-            quota(
-              'Música',
-              usage.musicStreamsUsed,
-              usage.musicStreamLimit,
-            ),
+            quota('Música', usage.musicStreamsUsed, usage.musicStreamLimit),
           ])
             Text(
               line,
@@ -341,7 +336,10 @@ class _CurrentPlanCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             'Las cuotas se reinician cada 12 horas.',
-            style: AppTextStyles.body(fontSize: 10.5, color: AppColors.textMuted),
+            style: AppTextStyles.body(
+              fontSize: 10.5,
+              color: AppColors.textMuted,
+            ),
           ),
         ],
       ),
@@ -353,28 +351,20 @@ class _PendingView extends StatelessWidget {
   const _PendingView({required this.pending, required this.onCancel});
 
   final PendingPlanRequest pending;
-  final VoidCallback onCancel;
+  final VoidCallback? onCancel;
 
   @override
   Widget build(BuildContext context) {
     final weeks = pending.weeks ?? 1;
-    final String message;
-    if (pending.isQvaPay) {
-      message =
-          'Abrimos la página de pago de QvaPay en el navegador. En cuanto se '
-          'confirme el pago (automático, normalmente en segundos o minutos), '
-          'tu plan ${pending.planKey} se activa solo.';
-    } else {
-      final weeksNote = weeks > 1
-          ? ' ($weeks semanas'
-                '${pending.totalCup != null ? ' · ${pending.totalCup} CUP' : ''})'
-          : '';
-      message =
-          'Enviamos tu comprobante para el plan ${pending.planKey}$weeksNote.\n'
-          'Esto puede tardar hasta 1-2 horas. Después de las 10 de la noche '
-          'puede demorar más por el horario nocturno.\n'
-          'Esta pantalla se actualiza sola en cuanto haya novedades.';
-    }
+    final weeksNote = pending.method != 'tropipay' && weeks > 1
+        ? ' ($weeks semanas'
+              '${pending.totalCup != null ? ' · ${pending.totalCup} CUP' : ''})'
+        : '';
+    final message =
+        'Enviamos tu comprobante para el plan ${pending.planKey}$weeksNote.\n'
+        'Esto puede tardar hasta 1-2 horas. Después de las 10 de la noche '
+        'puede demorar más por el horario nocturno.\n'
+        'Esta pantalla se actualiza sola en cuanto haya novedades.';
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(24, 40, 24, 28),
@@ -388,9 +378,7 @@ class _PendingView extends StatelessWidget {
         ),
         const SizedBox(height: 20),
         Text(
-          pending.isQvaPay
-              ? 'Esperando confirmación de QvaPay'
-              : 'Revisando tu pago',
+          'Revisando tu pago',
           textAlign: TextAlign.center,
           style: AppTextStyles.display(fontSize: 20, letterSpacing: 0.4),
         ),
@@ -412,7 +400,10 @@ class _PendingView extends StatelessWidget {
             const SizedBox(width: 4),
             Text(
               'Comprobando en vivo…',
-              style: AppTextStyles.body(fontSize: 11.5, color: AppColors.accent),
+              style: AppTextStyles.body(
+                fontSize: 11.5,
+                color: AppColors.accent,
+              ),
             ),
           ],
         ),
@@ -428,40 +419,56 @@ class _PendingView extends StatelessWidget {
 
 class _PaymentResultView extends StatelessWidget {
   const _PaymentResultView({
-    required this.approved,
+    required this.notification,
     required this.request,
     required this.usage,
     required this.onDone,
   });
 
-  final bool approved;
+  final NotificationItem? notification;
   final PendingPlanRequest request;
   final PlanUsage? usage;
   final VoidCallback onDone;
 
   @override
   Widget build(BuildContext context) {
+    final approved = notification?.type == 'plan_approved';
+    final denied = notification?.type == 'plan_denied';
     return ListView(
       padding: const EdgeInsets.fromLTRB(24, 48, 24, 28),
       children: [
         Icon(
-          approved ? Icons.check_circle : Icons.cancel,
+          approved
+              ? Icons.check_circle
+              : denied
+              ? Icons.cancel
+              : Icons.info_outline,
           size: 56,
-          color: approved ? AppColors.success : AppColors.danger,
+          color: approved
+              ? AppColors.success
+              : denied
+              ? AppColors.danger
+              : AppColors.textSecondary,
         ),
         const SizedBox(height: 16),
         Text(
-          approved ? '¡Pago aprobado!' : 'Pago no aprobado',
+          notification?.title ??
+              (approved
+                  ? '¡Pago aprobado!'
+                  : denied
+                  ? 'Pago no aprobado'
+                  : 'Solicitud cerrada'),
           textAlign: TextAlign.center,
           style: AppTextStyles.display(fontSize: 22, letterSpacing: 0.4),
         ),
         const SizedBox(height: 10),
         Text(
-          approved
-              ? 'Tu plan ${usage?.planName ?? request.planKey} ya está activo. '
-                    '¡Disfrútalo!'
-              : 'No pudimos confirmar tu pago. Si crees que es un error, '
-                    'escríbenos por la comunidad con tu comprobante.',
+          notification?.body ??
+              (approved
+                  ? 'Tu plan ${usage?.planName ?? request.planKey} ya está activo.'
+                  : denied
+                  ? 'No pudimos confirmar tu pago.'
+                  : 'Consulta tus notificaciones para ver si hay novedades.'),
           textAlign: TextAlign.center,
           style: AppTextStyles.body(
             fontSize: 13,
@@ -495,10 +502,12 @@ class _PlanCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isFree = (plan.priceCup ?? 0) <= 0;
-    final priceText = isFree
-        ? 'Gratis'
-        : '${_formatPrice(plan.priceCup)} CUP/sem · '
-              '\$${_formatPrice(plan.priceUsd)} USD/mes';
+    final hasCardPrice = plan.hasCardOffer;
+    final prices = [
+      if (!isFree) '${_formatPrice(plan.priceCup)} CUP/sem',
+      if (hasCardPrice) plan.cardOffer,
+      if (isFree && !hasCardPrice) 'Gratis',
+    ];
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -528,21 +537,22 @@ class _PlanCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerRight,
-                  child: Text(
-                    priceText,
-                    maxLines: 1,
-                    textAlign: TextAlign.right,
-                    style: AppTextStyles.body(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: isFree
-                          ? AppColors.textSecondary
-                          : AppColors.accent,
-                    ),
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    for (final price in prices)
+                      Text(
+                        price,
+                        textAlign: TextAlign.right,
+                        style: AppTextStyles.body(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: isFree && !hasCardPrice
+                              ? AppColors.textSecondary
+                              : AppColors.accent,
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ],
@@ -562,50 +572,45 @@ class _PlanCard extends StatelessWidget {
           const SizedBox(height: 8),
           for (final feature in _featuresFor(plan))
             _PlanFeature(icon: feature.icon, label: feature.label),
-          if (!isFree) ...[
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: SizedBox(
-                    height: 43,
-                    child: ElevatedButton(
-                      onPressed: enabled
-                          ? () => onPay(PlanPaymentMethod.transfermovil)
-                          : null,
-                      child: const Text('Pagar en CUP'),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: SizedBox(
-                    height: 43,
-                    child: OutlinedButton(
-                      onPressed: enabled
-                          ? () => onPay(PlanPaymentMethod.qvapay)
-                          : null,
-                      style: _secondaryButtonStyle,
-                      child: const Text('QvaPay (USD)'),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            if (plan.key == 'ultra') ...[
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                height: 43,
-                child: OutlinedButton(
-                  onPressed: enabled
-                      ? () => onPay(PlanPaymentMethod.mobileBalance)
-                      : null,
-                  style: _secondaryButtonStyle,
-                  child: const Text('Pagar con Saldo Móvil'),
-                ),
+          if (!isFree || hasCardPrice) const SizedBox(height: 12),
+          if (!isFree)
+            SizedBox(
+              width: double.infinity,
+              height: 43,
+              child: ElevatedButton(
+                onPressed: enabled
+                    ? () => onPay(PlanPaymentMethod.transfermovil)
+                    : null,
+                child: const Text('Pagar en CUP'),
               ),
-            ],
+            ),
+          if (hasCardPrice) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              height: 43,
+              child: OutlinedButton(
+                onPressed: enabled && plan.cardCheckoutUri != null
+                    ? () => onPay(PlanPaymentMethod.tropipay)
+                    : null,
+                style: _secondaryButtonStyle,
+                child: const Text('Pagar en USD'),
+              ),
+            ),
+          ],
+          if (!isFree && plan.key == 'ultra') ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              height: 43,
+              child: OutlinedButton(
+                onPressed: enabled
+                    ? () => onPay(PlanPaymentMethod.mobileBalance)
+                    : null,
+                style: _secondaryButtonStyle,
+                child: const Text('Pagar con Saldo Móvil'),
+              ),
+            ),
           ],
         ],
       ),
@@ -716,4 +721,48 @@ String _plural(int value, String singular, String plural) {
 String _formatPrice(double? value) {
   if (value == null) return '0';
   return value % 1 == 0 ? value.toStringAsFixed(0) : value.toStringAsFixed(2);
+}
+
+/// A renewal can be denied while the user's previous subscription stays active.
+NotificationItem? findPlanDecision(
+  List<NotificationItem> items,
+  PendingPlanRequest request,
+) {
+  final requestedAt = _serverDate(request.createdAt);
+  NotificationItem? latest;
+  DateTime? latestAt;
+  for (final item in items) {
+    if (item.type != 'plan_approved' && item.type != 'plan_denied') continue;
+    final issuedAt = _serverDate(item.createdAt);
+    if (requestedAt != null &&
+        issuedAt != null &&
+        issuedAt.isBefore(requestedAt)) {
+      continue;
+    }
+    final order = issuedAt != null && latestAt != null
+        ? issuedAt.compareTo(latestAt)
+        : 0;
+    if (latest == null ||
+        order > 0 ||
+        (order == 0 && (item.id ?? 0) > (latest.id ?? 0))) {
+      latest = item;
+      latestAt = issuedAt;
+    }
+  }
+  return latest;
+}
+
+DateTime? _serverDate(String? value) {
+  final date = DateTime.tryParse(value ?? '');
+  if (date == null || date.isUtc) return date;
+  return DateTime.utc(
+    date.year,
+    date.month,
+    date.day,
+    date.hour,
+    date.minute,
+    date.second,
+    date.millisecond,
+    date.microsecond,
+  );
 }

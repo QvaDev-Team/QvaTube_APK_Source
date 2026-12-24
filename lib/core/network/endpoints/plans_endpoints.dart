@@ -10,16 +10,15 @@ final class PlansEndpoints {
   /// POST: Request a plan subscription (CUP / Transfermóvil)
   final String subscribe = '/api/plans/subscribe';
 
-  /// POST: Pay a plan with QvaPay (USD)
-  final String subscribeQvapay = '/api/plans/subscribe-qvapay';
+  /// POST: Submit a TropiPay receipt for QvaTube Ultra (USD)
+  final String subscribeTropipay = '/api/plans/subscribe-tropipay';
 
   /// POST: Pay QvaTube Ultra with mobile balance (Saldo Móvil)
   final String subscribeMobileBalance = '/api/plans/subscribe-mobile-balance';
 
-  /// POST: Upload payment proof photo (CUP)
+  /// POST: Upload payment proof photo
   final String uploadProof = '/api/plans/upload-proof';
 
   /// POST: Cancel pending plan request
   final String cancelPending = '/api/plans/cancel-pending';
 }
-
