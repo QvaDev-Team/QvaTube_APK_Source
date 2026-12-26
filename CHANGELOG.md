@@ -1,5 +1,9 @@
 # Novedades de QvaTube
 
+## 2.3.8
+- Marca las descargas directamente en la lista y usa la barra inferior para copiarlas, moverlas o cambiar la selección.
+- El gestor explica cómo recuperar los archivos quitados de la lista que siguen en Telegram.
+
 ## 2.3.7
 - Selecciona varias descargas en Android y cópialas o muévelas a una carpeta del teléfono para pasarlas a tu PC.
 - Recupera desde el gestor los archivos del bot que habías ocultado y vuelve a mostrarlos al pedirlos desde QvaTube.

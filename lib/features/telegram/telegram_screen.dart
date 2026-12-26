@@ -251,6 +251,9 @@ class _TelegramScreenState extends ConsumerState<TelegramScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final leading = _body();
+    final showFiles =
+        _tg.stage == TgStage.ready || ReceivedStore.instance.files.isNotEmpty;
     return Scaffold(
       backgroundColor: AppColors.surface,
       appBar: AppBar(
@@ -304,18 +307,17 @@ class _TelegramScreenState extends ConsumerState<TelegramScreen> {
           const SizedBox(width: 6),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
-        children: [
-          ..._body(),
-          // Sin Telegram conectado, lo recibido por Wi-Fi se ve igual.
-          if (_tg.stage != TgStage.ready &&
-              ReceivedStore.instance.files.isNotEmpty) ...[
-            const SizedBox(height: 24),
-            const TelegramFilesList(),
-          ],
-        ],
-      ),
+      body: showFiles
+          ? TelegramFilesList(
+              leading: [
+                ...leading,
+                if (_tg.stage != TgStage.ready) const SizedBox(height: 24),
+              ],
+            )
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+              children: leading,
+            ),
     );
   }
 
@@ -474,7 +476,6 @@ class _TelegramScreenState extends ConsumerState<TelegramScreen> {
             ),
             const SizedBox(height: 14),
           ],
-          const TelegramFilesList(),
         ];
     }
   }

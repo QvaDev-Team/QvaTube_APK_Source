@@ -1,11 +1,13 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
 
+import '../../core/platform/device_channel.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_text.dart';
 import '../../core/widgets/app_cached_image.dart';
@@ -13,7 +15,6 @@ import '../catalog/application/catalog_providers.dart';
 import '../catalog/domain/catalog_models.dart';
 import '../home/presentation/widgets/media_player_screen.dart';
 import '../reader/book_reader_screen.dart';
-import 'download_export_dialog.dart';
 import 'telegram_files.dart';
 import 'telegram_library.dart';
 import 'telegram_service.dart';
@@ -25,7 +26,9 @@ import 'telegram_service.dart';
 /// cada una con buscador y filtro por estado; los episodios se agrupan por
 /// serie.
 class TelegramFilesList extends ConsumerStatefulWidget {
-  const TelegramFilesList({super.key});
+  const TelegramFilesList({super.key, this.leading = const []});
+
+  final List<Widget> leading;
 
   @override
   ConsumerState<TelegramFilesList> createState() => _TelegramFilesListState();
@@ -38,6 +41,12 @@ class _TelegramFilesListState extends ConsumerState<TelegramFilesList> {
   TgSection? _section;
   String _query = '';
   TgStatusFilter _status = TgStatusFilter.all;
+  final Set<String> _selected = {};
+  bool _exporting = false;
+  String? _exportMessage;
+
+  static bool _canExport(TgFile file) =>
+      file.completed && file.localPath.isNotEmpty;
 
   /// Series desplegadas (por título en minúsculas).
   final Set<String> _expanded = {};
@@ -59,7 +68,15 @@ class _TelegramFilesListState extends ConsumerState<TelegramFilesList> {
   }
 
   void _onChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {
+      if (_selected.isNotEmpty) {
+        _selected.retainAll(
+          _files.files.where(_canExport).map((f) => f.localPath),
+        );
+        if (_selected.isEmpty) _exportMessage = null;
+      }
+    });
   }
 
   Future<void> _reload() async {
@@ -130,6 +147,7 @@ class _TelegramFilesListState extends ConsumerState<TelegramFilesList> {
   }
 
   Future<void> _confirmRemove(TgFile file) async {
+    if (_exporting) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -165,22 +183,38 @@ class _TelegramFilesListState extends ConsumerState<TelegramFilesList> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Archivos ocultos'),
+        scrollable: true,
         content: SizedBox(
           width: 360,
-          height: (hidden.length * 64.0).clamp(
-            0.0,
-            MediaQuery.sizeOf(context).height * 0.45,
-          ),
-          child: ListView.builder(
-            itemCount: hidden.length,
-            itemBuilder: (context, index) {
-              final file = hidden[index];
-              return ListTile(
-                title: Text(file.title),
-                trailing: const Icon(LucideIcons.eye),
-                onTap: () => Navigator.pop(context, file),
-              );
-            },
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Son archivos que quitaste del gestor. Siguen en el chat del '
+                'bot de Telegram. Toca uno para mostrarlo aquí de nuevo y '
+                'volver a descargarlo si lo necesitas.',
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: (hidden.length * 64.0).clamp(
+                  0.0,
+                  MediaQuery.sizeOf(context).height * 0.38,
+                ),
+                child: ListView.builder(
+                  primary: false,
+                  itemCount: hidden.length,
+                  itemBuilder: (context, index) {
+                    final file = hidden[index];
+                    return ListTile(
+                      title: Text(file.title),
+                      trailing: const Icon(LucideIcons.eye),
+                      onTap: () => Navigator.pop(context, file),
+                    );
+                  },
+                ),
+              ),
+            ],
           ),
         ),
         actions: [
@@ -194,98 +228,290 @@ class _TelegramFilesListState extends ConsumerState<TelegramFilesList> {
     if (restored != null) await _files.unhide([restored]);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final files = _files.files;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Archivos del bot',
-                style: AppTextStyles.body(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
+  Future<void> _export(List<TgFile> files, {required bool move}) async {
+    if (_exporting) return;
+    final selected = {
+      for (final file in files)
+        if (_canExport(file) && _selected.contains(file.localPath))
+          file.localPath: file,
+    };
+    if (selected.isEmpty) return;
+    FocusScope.of(context).unfocus();
+    if (move) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('¿Mover los archivos?'),
+          content: const Text(
+            'QvaTube comprobará cada copia guardada antes de borrar la copia interna.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancelar'),
             ),
-            if (Platform.isAndroid &&
-                files.any(
-                  (file) => file.completed && file.localPath.isNotEmpty,
-                ))
-              IconButton(
-                tooltip: 'Exportar descargas',
-                onPressed: () => showDownloadExportDialog(context, _files),
-                icon: const Icon(LucideIcons.folderOutput, size: 20),
-              ),
-            if (_files.hiddenFiles.isNotEmpty)
-              IconButton(
-                tooltip: 'Recuperar archivos ocultos',
-                onPressed: _restoreHiddenFiles,
-                icon: const Icon(LucideIcons.eyeOff, size: 20),
-              ),
-            IconButton(
-              tooltip: 'Actualizar',
-              onPressed: _files.loading || _files.syncing ? null : _reload,
-              icon: const Icon(LucideIcons.refreshCw, size: 20),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Mover'),
             ),
           ],
         ),
-        if (_files.syncing && files.isNotEmpty)
-          const Padding(
-            padding: EdgeInsets.only(bottom: 10),
-            child: LinearProgressIndicator(minHeight: 2),
-          ),
-        if (_files.loading && files.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 32),
-            child: Center(child: CircularProgressIndicator()),
-          )
-        else if (_files.waitingForConnection)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            child: Row(
-              children: [
-                const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    setState(() {
+      _exporting = true;
+      _exportMessage = null;
+    });
+    String? message;
+    try {
+      final paths = selected.keys.toList();
+      final saved = await DeviceChannel.exportDownloads(paths, verify: move);
+      if (saved == null) return;
+      var copied = 0;
+      var moved = 0;
+      for (var index = 0; index < paths.length; index++) {
+        if (index >= saved.length || !saved[index]) continue;
+        final path = paths[index];
+        copied++;
+        _selected.remove(path);
+        if (move) {
+          // La lista puede sincronizarse mientras Android copia los archivos.
+          final file = _files.files
+              .where(
+                (f) =>
+                    f.completed &&
+                    f.localPath == path &&
+                    f.fileId == selected[path]!.fileId,
+              )
+              .firstOrNull;
+          if (file == null) continue;
+          try {
+            await _files.remove(file, verifyRemoval: true);
+            moved++;
+          } catch (_) {
+            // La copia externa ya está guardada. El resultado distingue este caso.
+          }
+        }
+      }
+      final failed = paths.length - copied;
+      final kept = move ? copied - moved : 0;
+      message = [
+        if (!move && copied > 0) 'Se copiaron $copied archivos.',
+        if (move && moved > 0) 'Se movieron $moved archivos.',
+        if (kept > 0)
+          'Se guardaron $kept copias. No se pudo confirmar el borrado de sus originales.',
+        if (failed > 0)
+          'No se pudieron guardar $failed archivos. Puedes reintentarlo.',
+      ].join(' ');
+    } catch (_) {
+      message = 'No se pudo exportar. Elige otra carpeta e inténtalo de nuevo.';
+    } finally {
+      if (mounted) {
+        setState(() {
+          _exporting = false;
+          if (_selected.isNotEmpty) _exportMessage = message;
+        });
+        if (message != null && _selected.isEmpty) {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(SnackBar(content: Text(message)));
+        }
+      }
+    }
+  }
+
+  Widget _exportBar(List<TgFile> files, List<TgFile> visible) {
+    final visiblePaths = visible.where(_canExport).map((f) => f.localPath);
+    final canSelectMore = visiblePaths.any((path) => !_selected.contains(path));
+    final count = _selected.length;
+    return Material(
+      color: AppColors.surfaceSecondary,
+      elevation: 4,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_exportMessage case final message?)
+                Semantics(
+                  liveRegion: true,
                   child: Text(
-                    'Conectando con Telegram… Tus archivos aparecerán en '
-                    'cuanto haya conexión.',
+                    message,
                     style: AppTextStyles.body(
-                      fontSize: 13,
+                      fontSize: 12,
                       color: AppColors.textSecondary,
-                      height: 1.45,
                     ),
                   ),
                 ),
-              ],
-            ),
-          )
-        else if (_files.error != null && files.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 16),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    '$count ${count == 1 ? 'seleccionado' : 'seleccionados'}',
+                  ),
+                  Wrap(
+                    children: [
+                      Tooltip(
+                        message: 'Seleccionar las descargas del filtro actual',
+                        child: TextButton(
+                          onPressed: !_exporting && canSelectMore
+                              ? () => setState(
+                                  () => _selected.addAll(visiblePaths),
+                                )
+                              : null,
+                          child: const Text('Seleccionar todos'),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _exporting
+                            ? null
+                            : () => setState(() {
+                                _selected.clear();
+                                _exportMessage = null;
+                              }),
+                        child: const Text('Desmarcar todos'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _exporting
+                        ? null
+                        : () => _export(files, move: true),
+                    icon: const Icon(LucideIcons.folderInput, size: 18),
+                    label: const Text('Mover a…'),
+                  ),
+                  FilledButton.icon(
+                    onPressed: _exporting
+                        ? null
+                        : () => _export(files, move: false),
+                    icon: const Icon(LucideIcons.copy, size: 18),
+                    label: const Text('Copiar a…'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final files = _files.files;
+    final counts = sectionCounts(files);
+    final section = counts.containsKey(_section) ? _section! : TgSection.all;
+    final visible = filterFiles(
+      files,
+      section: section,
+      query: _query,
+      status: _status,
+    );
+    final children = <Widget>[
+      ...widget.leading,
+      Row(
+        children: [
+          Expanded(
             child: Text(
-              _files.error!,
-              style: AppTextStyles.body(fontSize: 13, color: AppColors.danger),
+              'Archivos del bot',
+              style: AppTextStyles.body(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+              ),
             ),
-          )
-        else if (files.isEmpty && !TelegramService.instance.isReady)
-          _note('Conecta tu cuenta de Telegram para ver los archivos del bot.')
-        else if (files.isEmpty)
-          _note(
-            'Todavía no hay archivos. Toca "Descargar" en una película o '
-            'serie y el bot te los enviará: aparecerán aquí.',
-          )
-        else
-          ..._library(files),
-      ],
+          ),
+          if (_files.hiddenFiles.isNotEmpty)
+            IconButton(
+              tooltip: 'Recuperar archivos ocultos',
+              onPressed: _restoreHiddenFiles,
+              icon: const Icon(LucideIcons.eyeOff, size: 20),
+            ),
+          IconButton(
+            tooltip: 'Actualizar archivos del bot desde Telegram',
+            onPressed: _files.loading || _files.syncing ? null : _reload,
+            icon: const Icon(LucideIcons.refreshCw, size: 20),
+          ),
+        ],
+      ),
+      if (_files.syncing && files.isNotEmpty)
+        const Padding(
+          padding: EdgeInsets.only(bottom: 10),
+          child: LinearProgressIndicator(minHeight: 2),
+        ),
+      if (_files.loading && files.isEmpty)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 32),
+          child: Center(child: CircularProgressIndicator()),
+        )
+      else if (_files.waitingForConnection)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: Row(
+            children: [
+              const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Conectando con Telegram… Tus archivos aparecerán en '
+                  'cuanto haya conexión.',
+                  style: AppTextStyles.body(
+                    fontSize: 13,
+                    color: AppColors.textSecondary,
+                    height: 1.45,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        )
+      else if (_files.error != null && files.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: Text(
+            _files.error!,
+            style: AppTextStyles.body(fontSize: 13, color: AppColors.danger),
+          ),
+        )
+      else if (files.isEmpty && !TelegramService.instance.isReady)
+        _note('Conecta tu cuenta de Telegram para ver los archivos del bot.')
+      else if (files.isEmpty)
+        _note(
+          'Todavía no hay archivos. Toca "Descargar" en una película o '
+          'serie y el bot te los enviará: aparecerán aquí.',
+        )
+      else
+        ..._library(counts, section, visible),
+    ];
+    return PopScope(
+      canPop: !_exporting,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+              children: children,
+            ),
+          ),
+          if (_selected.isNotEmpty) _exportBar(files, visible),
+          if (_exporting)
+            const LinearProgressIndicator(semanticsLabel: 'Guardando archivos'),
+        ],
+      ),
     );
   }
 
@@ -302,18 +528,11 @@ class _TelegramFilesListState extends ConsumerState<TelegramFilesList> {
   );
 
   /// Secciones, buscador, filtro y el contenido de la sección elegida.
-  List<Widget> _library(List<TgFile> files) {
-    final counts = sectionCounts(files);
-    final section = counts.containsKey(_section)
-        ? _section!
-        : counts.keys.first;
-    final visible = filterFiles(
-      files,
-      section: section,
-      query: _query,
-      status: _status,
-    );
-
+  List<Widget> _library(
+    Map<TgSection, int> counts,
+    TgSection section,
+    List<TgFile> visible,
+  ) {
     return [
       SizedBox(
         height: 40,
@@ -470,6 +689,19 @@ class _TelegramFilesListState extends ConsumerState<TelegramFilesList> {
       _FileTile(
         file: file,
         title: title,
+        selected: _selected.contains(file.localPath),
+        selectable:
+            defaultTargetPlatform == TargetPlatform.android && _canExport(file),
+        onSelected: _exporting
+            ? null
+            : (checked) => setState(() {
+                if (checked == true) {
+                  _selected.add(file.localPath);
+                } else {
+                  _selected.remove(file.localPath);
+                  if (_selected.isEmpty) _exportMessage = null;
+                }
+              }),
         onDownload: () => _files.download(file),
         onPause: () => _files.pause(file),
         onPlay: () => _play(file, queue),
@@ -495,7 +727,9 @@ class _TelegramFilesListState extends ConsumerState<TelegramFilesList> {
     final received = files.any((f) => f.fileId < 0);
     return Dismissible(
       key: ValueKey(key),
-      direction: DismissDirection.endToStart,
+      direction: _exporting
+          ? DismissDirection.none
+          : DismissDirection.endToStart,
       background: Container(
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 22),
@@ -867,6 +1101,9 @@ class _FileTile extends StatelessWidget {
   const _FileTile({
     required this.file,
     this.title,
+    required this.selected,
+    required this.selectable,
+    required this.onSelected,
     required this.onDownload,
     required this.onPause,
     required this.onPlay,
@@ -879,6 +1116,9 @@ class _FileTile extends StatelessWidget {
   /// Título a mostrar en lugar de [TgFile.title] (p. ej. "T1 · E07"
   /// dentro de la tarjeta de su serie).
   final String? title;
+  final bool selected;
+  final bool selectable;
+  final ValueChanged<bool?>? onSelected;
   final VoidCallback onDownload;
   final VoidCallback onPause;
   final VoidCallback onPlay;
@@ -1007,12 +1247,20 @@ class _FileTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surfaceSecondary,
         borderRadius: BorderRadius.circular(AppRadii.md),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(
+          color: selected ? AppColors.accent : AppColors.border,
+        ),
       ),
       child: Column(
         children: [
           Row(
             children: [
+              if (selectable)
+                Checkbox(
+                  semanticLabel: 'Seleccionar ${title ?? file.title}',
+                  value: selected,
+                  onChanged: onSelected,
+                ),
               ClipRRect(
                 borderRadius: BorderRadius.circular(6),
                 child: SizedBox(width: 46, height: 46, child: _thumb(icon)),
