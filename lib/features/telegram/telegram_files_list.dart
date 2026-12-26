@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -12,6 +13,7 @@ import '../catalog/application/catalog_providers.dart';
 import '../catalog/domain/catalog_models.dart';
 import '../home/presentation/widgets/media_player_screen.dart';
 import '../reader/book_reader_screen.dart';
+import 'download_export_dialog.dart';
 import 'telegram_files.dart';
 import 'telegram_library.dart';
 import 'telegram_service.dart';
@@ -157,6 +159,41 @@ class _TelegramFilesListState extends ConsumerState<TelegramFilesList> {
     if (ok == true) await _files.remove(file);
   }
 
+  Future<void> _restoreHiddenFiles() async {
+    final hidden = _files.hiddenFiles;
+    final restored = await showDialog<TgFile>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Archivos ocultos'),
+        content: SizedBox(
+          width: 360,
+          height: (hidden.length * 64.0).clamp(
+            0.0,
+            MediaQuery.sizeOf(context).height * 0.45,
+          ),
+          child: ListView.builder(
+            itemCount: hidden.length,
+            itemBuilder: (context, index) {
+              final file = hidden[index];
+              return ListTile(
+                title: Text(file.title),
+                trailing: const Icon(LucideIcons.eye),
+                onTap: () => Navigator.pop(context, file),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cerrar'),
+          ),
+        ],
+      ),
+    );
+    if (restored != null) await _files.unhide([restored]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final files = _files.files;
@@ -174,6 +211,21 @@ class _TelegramFilesListState extends ConsumerState<TelegramFilesList> {
                 ),
               ),
             ),
+            if (Platform.isAndroid &&
+                files.any(
+                  (file) => file.completed && file.localPath.isNotEmpty,
+                ))
+              IconButton(
+                tooltip: 'Exportar descargas',
+                onPressed: () => showDownloadExportDialog(context, _files),
+                icon: const Icon(LucideIcons.folderOutput, size: 20),
+              ),
+            if (_files.hiddenFiles.isNotEmpty)
+              IconButton(
+                tooltip: 'Recuperar archivos ocultos',
+                onPressed: _restoreHiddenFiles,
+                icon: const Icon(LucideIcons.eyeOff, size: 20),
+              ),
             IconButton(
               tooltip: 'Actualizar',
               onPressed: _files.loading || _files.syncing ? null : _reload,

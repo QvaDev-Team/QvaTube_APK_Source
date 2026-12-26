@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Solo para builds debug: sustituye al de src/main. Además de las
      direcciones locales, permite HTTP contra el host temporal del backend
-     (Coalbyte) para pruebas con
-     --dart-define=API_URL=http://qvatube.coalbyte.fun:27253/
+     (Coalbyte) para pruebas que configuran API_URL como
+     http://qvatube.coalbyte.fun:27253/
      En release se usa siempre https://qvatube.live (ver src/main). -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false">

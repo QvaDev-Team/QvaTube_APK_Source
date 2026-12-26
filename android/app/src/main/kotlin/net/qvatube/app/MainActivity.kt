@@ -66,6 +66,7 @@ class MainActivity : FlutterActivity() {
     private var methodChannel: MethodChannel? = null
     private val pdfExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var pendingResult: MethodChannel.Result? = null
+    private val downloadExporter = DownloadExporter(this)
 
     // Estado para reanudar automáticamente la instalación del APK tras conceder permisos.
     private var pendingInstallFile: File? = null
@@ -429,6 +430,11 @@ class MainActivity : FlutterActivity() {
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "pickImage" -> pickImage(result)
+                "exportDownloads" -> downloadExporter.chooseFolder(
+                    call.argument<List<String>>("paths").orEmpty(),
+                    call.argument<Boolean>("verify") == true,
+                    result
+                )
                 "openCardCheckout" -> {
                     val url = call.argument<String>("url")
                     val uri = url?.let(Uri::parse)
@@ -1253,6 +1259,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (downloadExporter.onActivityResult(requestCode, resultCode, data)) return
         if (requestCode == unknownSourcesRequestCode) {
             val file = pendingInstallFile
             val res = pendingInstallResult

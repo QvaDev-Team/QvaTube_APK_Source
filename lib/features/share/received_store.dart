@@ -108,13 +108,20 @@ class ReceivedStore extends ChangeNotifier {
   }
 
   /// Borra del teléfono un archivo recibido.
-  Future<void> delete(TgFile file) async {
+  Future<void> delete(TgFile file, {bool verifyRemoval = false}) async {
     final r = _files.where((r) => r.path == file.localPath).firstOrNull;
-    if (r == null) return;
-    _files.remove(r);
+    if (r == null) {
+      if (verifyRemoval && await File(file.localPath).exists()) {
+        throw StateError('El archivo ya no está en la lista de recibidos');
+      }
+      return;
+    }
     try {
       await File(r.path).delete();
-    } catch (_) {}
+    } on FileSystemException {
+      if (verifyRemoval) rethrow;
+    }
+    _files.remove(r);
     _rebuild();
     await _save();
   }

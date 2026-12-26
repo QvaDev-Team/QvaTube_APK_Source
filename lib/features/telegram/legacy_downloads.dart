@@ -130,11 +130,17 @@ abstract final class LegacyDownloads {
   }
 
   /// Olvida [messageId] (y borra el archivo si TDLib no lo gestiona).
-  static Future<void> forget(int messageId, String path) async {
+  static Future<void> forget(
+    int messageId,
+    String path, {
+    bool verifyRemoval = false,
+  }) async {
     if (isOutsideTelegram(path)) {
       try {
         await File(path).delete();
-      } catch (_) {}
+      } catch (_) {
+        if (verifyRemoval && await File(path).exists()) rethrow;
+      }
     }
     if (_paths.remove(messageId) != null) _scheduleSave();
   }

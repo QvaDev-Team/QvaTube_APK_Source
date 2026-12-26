@@ -542,13 +542,22 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
 
   /// Si todos [items] ya se enviaron al gestor, avisa y devuelve `true`
   /// (no se vuelven a mandar al chat).
-  bool _alreadyDelivered(List<({int chatId, int msgId})> items, String what) {
+  Future<bool> _alreadyDelivered(
+    List<({int chatId, int msgId})> items,
+    String what,
+  ) async {
     if (items.isEmpty) return false;
     if (!canDeliverToApp(ref.read(authControllerProvider).user)) return false;
     final files = TelegramFiles.instance;
     if (!items.every((i) => files.wasDelivered(i.chatId, i.msgId))) {
       return false;
     }
+    await files.unhide(
+      items
+          .map((item) => files.fileFor(item.chatId, item.msgId))
+          .whereType<TgFile>(),
+    );
+    if (!mounted) return true;
     final router = GoRouter.of(context);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -611,6 +620,8 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
       final files = TelegramFiles.instance;
       if (files.wasDelivered(source.chatId, source.msgId)) {
         final file = files.fileFor(source.chatId, source.msgId);
+        if (file != null) await files.unhide([file]);
+        if (!mounted) return true;
         if (file == null) {
           notice('Ya lo pediste: está llegando a tu gestor de descargas.');
         } else if (file.completed) {
@@ -760,7 +771,8 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
     final title = _title;
     if (categoryKey == null || categoryKey.isEmpty || title == null) return;
     if (_loadingAction) return;
-    if (_alreadyDelivered(_sources(_seasonEpisodes), 'episodios')) return;
+    if (await _alreadyDelivered(_sources(_seasonEpisodes), 'episodios')) return;
+    if (!mounted) return;
 
     if (await _tryAppDelivery(
       batchKey: 'season:$categoryKey:$title:$_selectedSeason',
@@ -886,7 +898,8 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
     required String batchKey,
   }) async {
     if (_batchLoading) return false;
-    if (_alreadyDelivered(items, '${unit}s')) return true;
+    if (await _alreadyDelivered(items, '${unit}s')) return true;
+    if (!mounted) return true;
     setState(() => _batchLoading = true);
     try {
       return await _tryAppDelivery(

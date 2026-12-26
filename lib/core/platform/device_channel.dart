@@ -19,6 +19,15 @@ abstract final class DeviceChannel {
   const DeviceChannel._();
 
   static const MethodChannel _channel = MethodChannel('qvatube/device');
+
+  /// Un resultado por archivo. `null` si se cerró el selector de carpetas.
+  static Future<List<bool>?> exportDownloads(
+    List<String> paths, {
+    required bool verify,
+  }) => _channel.invokeListMethod<bool>('exportDownloads', {
+    'paths': paths,
+    'verify': verify,
+  });
   static bool _handlerInitialized = false;
   static void Function(String action, int? positionMs)? _mediaActionListener;
   static void Function()? _updateTapListener;

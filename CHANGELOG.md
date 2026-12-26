@@ -1,5 +1,9 @@
 # Novedades de QvaTube
 
+## 2.3.7
+- Selecciona varias descargas en Android y cópialas o muévelas a una carpeta del teléfono para pasarlas a tu PC.
+- Recupera desde el gestor los archivos del bot que habías ocultado y vuelve a mostrarlos al pedirlos desde QvaTube.
+
 ## 2.3.6
 - Paga QvaTube Ultra con tarjeta a través de TropiPay. Envía tu comprobante desde la app y consulta el resultado de la revisión en la pantalla de planes.
 

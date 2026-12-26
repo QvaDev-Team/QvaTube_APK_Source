@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -175,7 +176,7 @@ class TelegramFiles extends ChangeNotifier {
   TelegramFiles._() {
     // Lo recibido por Wi-Fi aparece en el gestor junto a lo del bot.
     ReceivedStore.instance.addListener(notifyListeners);
-    unawaited(_loadHidden());
+    unawaited(_hiddenLoaded);
   }
 
   // ── Quitados del gestor ───────────────────────────────────────────────
@@ -185,6 +186,10 @@ class TelegramFiles extends ChangeNotifier {
   /// Mensajes del chat del bot que el usuario quitó del gestor (siguen en
   /// Telegram; solo dejan de verse aquí).
   final Set<int> _hidden = {};
+  late final Future<void> _hiddenLoaded = _loadHidden();
+
+  List<TgFile> get hiddenFiles =>
+      _files.where((file) => _hidden.contains(file.messageId)).toList();
 
   Future<void> _loadHidden() async {
     final prefs = await SharedPreferences.getInstance();
@@ -204,6 +209,7 @@ class TelegramFiles extends ChangeNotifier {
   /// Quita archivos del gestor. Lo descargado se borra del teléfono; lo
   /// recibido por Wi-Fi se borra del todo (no está en el chat del bot).
   Future<void> hide(Iterable<TgFile> files) async {
+    await _hiddenLoaded;
     for (final f in files.toList()) {
       if (f.fileId < 0) {
         await ReceivedStore.instance.delete(f);
@@ -220,9 +226,12 @@ class TelegramFiles extends ChangeNotifier {
   /// Deshace [hide] (solo lo del bot; lo borrado del teléfono se puede
   /// volver a descargar).
   Future<void> unhide(Iterable<TgFile> files) async {
+    await _hiddenLoaded;
+    var changed = false;
     for (final f in files) {
-      _hidden.remove(f.messageId);
+      if (_hidden.remove(f.messageId)) changed = true;
     }
+    if (!changed) return;
     await _saveHidden();
     notifyListeners();
   }
@@ -673,12 +682,13 @@ class TelegramFiles extends ChangeNotifier {
   /// Al abrir la app vuelve a poner en cola las descargas que estaban en
   /// marcha: arrancan solas en cuanto Telegram conecta, sin tocar nada.
   Future<void> _resumePending() async {
+    await _hiddenLoaded;
     final ids = await _activeIds();
     if (ids.isEmpty) return;
     for (final id in ids) {
       final f = _byFileId[id];
       if (f == null) continue;
-      if (f.completed) {
+      if (f.completed || _hidden.contains(f.messageId)) {
         await _setActive(id, false);
       } else if (!f.downloading) {
         await download(f);
@@ -910,12 +920,30 @@ class TelegramFiles extends ChangeNotifier {
   }
 
   /// Borra el archivo del teléfono (sigue en el chat del bot).
-  Future<void> remove(TgFile file) async {
+  Future<void> remove(TgFile file, {bool verifyRemoval = false}) async {
     // Recibido por Wi-Fi (no es de TDLib).
-    if (file.fileId < 0) return ReceivedStore.instance.delete(file);
+    if (file.fileId < 0) {
+      return ReceivedStore.instance.delete(file, verifyRemoval: verifyRemoval);
+    }
+    final client = _client;
+    final path = file.localPath;
+    final outsideTelegram =
+        verifyRemoval && LegacyDownloads.isOutsideTelegram(path);
+    if (verifyRemoval && client == null && !outsideTelegram) {
+      throw StateError('Telegram está desconectado');
+    }
     unawaited(_setActive(file.fileId, false));
-    await LegacyDownloads.forget(file.messageId, file.localPath);
-    await _client?.send({'@type': 'deleteFile', 'file_id': file.fileId});
+    await LegacyDownloads.forget(
+      file.messageId,
+      path,
+      verifyRemoval: verifyRemoval,
+    );
+    if (!outsideTelegram) {
+      await client?.send({'@type': 'deleteFile', 'file_id': file.fileId});
+    }
+    if (verifyRemoval && path.isNotEmpty && await File(path).exists()) {
+      throw FileSystemException('No se pudo liberar el archivo original', path);
+    }
     file
       ..downloaded = 0
       ..downloading = false
