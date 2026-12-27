@@ -11,6 +11,17 @@ import 'legacy_downloads.dart';
 import 'tdlib/td_client.dart';
 import 'telegram_service.dart';
 
+typedef DeliverySource = ({int chatId, int msgId});
+
+enum DeliveryState {
+  absent,
+  waiting,
+  available,
+  downloading,
+  downloaded,
+  delayed,
+}
+
 /// Tipo de archivo que envió el bot.
 enum TgFileKind { video, audio, document }
 
@@ -269,6 +280,15 @@ class TelegramFiles extends ChangeNotifier {
     _sub = client.updates.listen((update) {
       if (update['@type'] == 'updateFile') {
         _onFile(update['file'] as Map<String, dynamic>);
+      } else if (update['@type'] == 'updateNewMessage') {
+        final message = update['message'] as Map<String, dynamic>?;
+        if (message != null &&
+            _botChatId != null &&
+            message['chat_id'] == _botChatId &&
+            message['is_outgoing'] != true) {
+          final file = parseMessage(message);
+          if (file != null) mergeIncoming([file]);
+        }
       }
     });
     // La notificación cambia de "Esperando conexión" a "Descargando" al
@@ -328,9 +348,16 @@ class TelegramFiles extends ChangeNotifier {
   /// Aplica la lista de `GET /api/telegram-files` (título, carátula y
   /// temporada/episodio de lo que el bot envió con el gestor de descargas).
   void applyCatalog(List<Map<String, dynamic>> rows) {
-    _catalog
-      ..clear()
-      ..addAll(rows.map(_row));
+    // La primera lectura tras autorizar puede no incluir el envío todavía.
+    final latest = rows.map(_row).toList();
+    final known = latest
+        .map((r) => (chatId: r.info.chatId, msgId: r.info.msgId))
+        .toSet();
+    _catalog.removeWhere((r) {
+      final source = (chatId: r.info.chatId, msgId: r.info.msgId);
+      return !_pending.contains(source) || known.contains(source);
+    });
+    _catalog.insertAll(0, latest);
     _matchCatalog(_files);
     notifyListeners();
   }
@@ -384,26 +411,163 @@ class TelegramFiles extends ChangeNotifier {
     Map<String, dynamic> row,
   ) => (
     size: (row['size'] as num?)?.toInt() ?? 0,
-    sentAt: DateTime.tryParse('${row['sent_at'] ?? ''}Z'),
+    sentAt: _sentAt(row['sent_at']),
     info: TgCatalogInfo.fromJson(row),
   );
 
-  /// Fila recién devuelta por `authorize` con `delivery: "app"`: se apunta
-  /// ya para que un segundo toque en "Descargar" no la vuelva a pedir.
+  static DateTime? _sentAt(Object? value) {
+    final raw = value?.toString().trim() ?? '';
+    if (raw.isEmpty) return null;
+    final parsed = DateTime.tryParse(raw);
+    return parsed?.isUtc == false ? DateTime.tryParse('${raw}Z') : parsed;
+  }
+
+  // El registro de envíos solo aporta metadatos. La confirmación requiere
+  // encontrar el mensaje en TDLib y que sea visible en la biblioteca.
+  final _pending = <DeliverySource>{};
+  final _delayed = <DeliverySource>{};
+  int _session = 0;
+  int get session => _session;
+  Future<void>? _refreshing;
+  int get waitingCount => _pending.where((s) => visibleFile(s) == null).length;
+
+  TgFile? visibleFile(DeliverySource source) {
+    final file = fileFor(source.chatId, source.msgId);
+    return file == null || _hidden.contains(file.messageId) ? null : file;
+  }
+
+  DeliveryState statusFor(DeliverySource source) {
+    final file = visibleFile(source);
+    if (file != null) {
+      if (file.completed) return DeliveryState.downloaded;
+      if (file.downloading) return DeliveryState.downloading;
+      return DeliveryState.available;
+    }
+    if (_pending.contains(source)) return DeliveryState.waiting;
+    return _delayed.contains(source)
+        ? DeliveryState.delayed
+        : DeliveryState.absent;
+  }
+
+  bool beginDelivery(Iterable<DeliverySource> sources) {
+    if (sources.any(_pending.contains)) return false;
+    _pending.addAll(sources);
+    _delayed.removeAll(sources);
+    notifyListeners();
+    return true;
+  }
+
+  void finishDelivery(
+    Iterable<DeliverySource> sources, {
+    bool delayed = false,
+  }) {
+    _pending.removeAll(sources);
+    if (delayed) _delayed.addAll(sources.where((s) => visibleFile(s) == null));
+    notifyListeners();
+  }
+
+  Future<List<DeliverySource>> missingAfterRestore(
+    Iterable<DeliverySource> sources,
+  ) async {
+    await unhide(
+      [for (final s in sources) fileFor(s.chatId, s.msgId)].whereType<TgFile>(),
+    );
+    return sources.where((s) => visibleFile(s) == null).toList();
+  }
+
+  // Sigue comprobando el pedido aunque se cierre la ficha. Una vez recibido
+  // un archivo, no deshacer si el usuario decide ocultarlo durante el lote.
+  Future<bool> waitForDelivery(
+    List<DeliverySource> missing,
+    Future<List<Map<String, dynamic>>> Function() catalog,
+  ) async {
+    final generation = _session;
+    final timer = Stopwatch()..start();
+    while (generation == _session &&
+        timer.elapsed < const Duration(minutes: 3)) {
+      try {
+        await refreshDeliveries(catalog).timeout(const Duration(seconds: 12));
+      } catch (_) {
+        // Un fallo temporal de red no debe provocar otra autorización.
+      }
+      if (generation != _session) return false;
+      missing = await missingAfterRestore(missing);
+      if (missing.isEmpty) return true;
+      await Future<void>.delayed(const Duration(seconds: 4));
+    }
+    return false;
+  }
+
   void addCatalogRow(Map<String, dynamic> row) {
     _catalog.insert(0, _row(row));
     _matchCatalog(_files);
     notifyListeners();
-    // El bot ya lo mandó: se relee el chat para que aparezca en la lista
-    // (y un segundo "Descargar" lo encuentre y lo baje sin pedirlo otra vez).
-    Future<void>.delayed(const Duration(seconds: 3), () {
-      if (TelegramService.instance.online.value) unawaited(_syncFromServer());
-    });
   }
 
-  /// `true` si ese contenido del catálogo ya se envió al gestor.
-  bool wasDelivered(int chatId, int msgId) =>
-      _catalog.any((r) => r.info.chatId == chatId && r.info.msgId == msgId);
+  // Todos los pedidos simultáneos comparten una lectura corta del chat.
+  Future<void> refreshDeliveries(
+    Future<List<Map<String, dynamic>>> Function() catalog,
+  ) {
+    final current = _refreshing;
+    if (current != null) return current;
+    final generation = _session;
+    final next =
+        Future.wait([
+          _readLatest(generation),
+          catalog().then((rows) {
+            if (generation == _session && rows.isNotEmpty) applyCatalog(rows);
+          }),
+        ]).then<void>((_) {}).whenComplete(() {
+          if (generation == _session) _refreshing = null;
+        });
+    return _refreshing = next;
+  }
+
+  Future<void> _readLatest(int generation) async {
+    final client = _client;
+    if (client == null || !TelegramService.instance.online.value) return;
+    _listen();
+    final chat =
+        _botChatId ?? await _findBotChat(client, _botUsername ?? 'qvatube_bot');
+    if (chat == null || generation != _session) return;
+    _botChatId = chat;
+    final page = await client.send({
+      '@type': 'getChatHistory',
+      'chat_id': chat,
+      'from_message_id': 0,
+      'offset': 0,
+      'limit': 100,
+      'only_local': false,
+    }, timeout: const Duration(seconds: 12));
+    if (generation != _session) return;
+    final messages = (page['messages'] as List?) ?? const [];
+    mergeIncoming(
+      messages
+          .whereType<Map<String, dynamic>>()
+          .where((m) => m['is_outgoing'] != true)
+          .map(parseMessage)
+          .whereType<TgFile>(),
+    );
+  }
+
+  void mergeIncoming(Iterable<TgFile> incoming) {
+    final added = <TgFile>[];
+    for (final f in incoming) {
+      final previous = _byFileId[f.fileId];
+      if (previous != null && previous.messageId >= f.messageId) continue;
+      if (previous != null) {
+        _files.remove(previous);
+        added.remove(previous);
+      }
+      _byFileId[f.fileId] = f;
+      added.add(f);
+    }
+    if (added.isEmpty) return;
+    _matchCatalog(added);
+    _files.insertAll(0, added);
+    _files.sort((a, b) => b.messageId.compareTo(a.messageId));
+    notifyListeners();
+  }
 
   /// Archivo del chat que corresponde a ese contenido del catálogo, si ya
   /// llegó y está en la lista.
@@ -524,6 +688,7 @@ class TelegramFiles extends ChangeNotifier {
   Future<void> load(String botUsername) async {
     final client = _client;
     if (client == null || _loading) return;
+    final generation = _session;
     _botUsername = botUsername.replaceFirst('@', '');
     _listen();
     _loading = true;
@@ -531,12 +696,15 @@ class TelegramFiles extends ChangeNotifier {
     notifyListeners();
     try {
       final chatId = await _findBotChat(client, _botUsername!);
+      if (generation != _session) return;
       if (chatId != null) {
         _botChatId = chatId;
         // Abrir el chat hace que TDLib traiga los mensajes del servidor.
         client.sendRaw({'@type': 'openChat', 'chat_id': chatId});
         final local = await _scan(client, chatId, onlyLocal: true);
-        if (local.isNotEmpty || _files.isEmpty) _replace(local);
+        if (generation != _session) return;
+        mergeIncoming(local);
+        unawaited(_resumePending());
       }
     } catch (_) {
       // Sin copia local: se intenta otra vez con conexión.
@@ -646,7 +814,13 @@ class TelegramFiles extends ChangeNotifier {
     return found;
   }
 
-  void _replace(List<TgFile> found) {
+  void _replace(List<TgFile> found, int newest) {
+    // Un envío puede llegar mientras se recorren las páginas del historial.
+    if (_files.isNotEmpty) {
+      final arrivals = _files.where((f) => f.messageId > newest).toList();
+      final ids = arrivals.map((f) => f.fileId).toSet();
+      found = [...arrivals, ...found.where((f) => !ids.contains(f.fileId))];
+    }
     _matchCatalog(found);
     _files
       ..clear()
@@ -718,6 +892,7 @@ class TelegramFiles extends ChangeNotifier {
   Future<void> _syncFromServer() async {
     final client = _client;
     if (client == null || _syncing || _loading) return;
+    final generation = _session;
     var chatId = _botChatId;
     _syncing = true;
     notifyListeners();
@@ -726,11 +901,14 @@ class TelegramFiles extends ChangeNotifier {
         final username = _botUsername;
         if (username == null) return;
         chatId = await _findBotChat(client, username);
-        if (chatId == null) return;
+        if (generation != _session || chatId == null) return;
         _botChatId = chatId;
         client.sendRaw({'@type': 'openChat', 'chat_id': chatId});
       }
-      _replace(await _scan(client, chatId, onlyLocal: false));
+      final newest = _files.firstOrNull?.messageId ?? 0;
+      final found = await _scan(client, chatId, onlyLocal: false);
+      if (generation != _session) return;
+      _replace(found, newest);
       _error = null;
     } catch (e) {
       if (_files.isEmpty) {
@@ -984,6 +1162,10 @@ class TelegramFiles extends ChangeNotifier {
       TelegramService.instance.online.removeListener(listener);
       _onlineListener = null;
     }
+    _session++;
+    _refreshing = null;
+    _pending.clear();
+    _delayed.clear();
     _botChatId = null;
     _catalog.clear();
     SharedPreferences.getInstance().then((p) {

@@ -1,5 +1,9 @@
 # Novedades de QvaTube
 
+## 2.3.9
+- Sigue cada pedido desde la ficha y distingue los archivos que esperas del bot, los que ya aparecen en el gestor y los descargados en el dispositivo.
+- Al volver a pedir una temporada, el gestor recupera los episodios ocultos y comprueba cuáles faltan.
+
 ## 2.3.8
 - Marca las descargas directamente en la lista y usa la barra inferior para copiarlas, moverlas o cambiar la selección.
 - El gestor explica cómo recuperar los archivos quitados de la lista que siguen en Telegram.

@@ -443,7 +443,12 @@ class _TelegramFilesListState extends ConsumerState<TelegramFilesList> {
           ),
         ],
       ),
-      if (_files.syncing && files.isNotEmpty)
+      if (_files.waitingCount > 0) ...[
+        const LinearProgressIndicator(minHeight: 2),
+        _note(
+          'Esperando al bot · ${_files.waitingCount} pendientes. Cuando aparezcan, toca la flecha para descargarlos en tu dispositivo.',
+        ),
+      ] else if (_files.syncing && files.isNotEmpty)
         const Padding(
           padding: EdgeInsets.only(bottom: 10),
           child: LinearProgressIndicator(minHeight: 2),
@@ -488,12 +493,12 @@ class _TelegramFilesListState extends ConsumerState<TelegramFilesList> {
         )
       else if (files.isEmpty && !TelegramService.instance.isReady)
         _note('Conecta tu cuenta de Telegram para ver los archivos del bot.')
-      else if (files.isEmpty)
+      else if (files.isEmpty && _files.waitingCount == 0)
         _note(
           'Todavía no hay archivos. Toca "Descargar" en una película o '
           'serie y el bot te los enviará: aparecerán aquí.',
         )
-      else
+      else if (files.isNotEmpty)
         ..._library(counts, section, visible),
     ];
     return PopScope(

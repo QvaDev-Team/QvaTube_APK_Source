@@ -317,16 +317,16 @@ jobs:
             echo ">> Misma versión ($CURR): se omite la publicación y el aviso de actualización."
           fi
 
-      - name: Comprobar los parches para QvaTube 2.3.8
+      - name: Comprobar los parches para QvaTube 2.3.9
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.release_check.outputs.should_publish == 'true'
         run: |
           set -euo pipefail
-          if [ "$(jq -r '.version_name' dist/latest.json)" != '2.3.8' ]; then
+          if [ "$(jq -r '.version_name' dist/latest.json)" != '2.3.9' ]; then
             exit 0
           fi
-          # Códigos oficiales de las versiones 2.3.5, 2.3.6 y 2.3.7.
+          # Códigos oficiales de las versiones 2.3.5, 2.3.6, 2.3.7 y 2.3.8.
           target=$(jq -er '.version_code' dist/latest.json)
-          for code in 114 115 117; do
+          for code in 114 115 117 118; do
             patch="qvatube-$code-to-$target.bsdiff"
             sha=$(jq -er --argjson code "$code" --arg suffix "/$patch" '
               .size_bytes as $full | .patches[]
@@ -335,8 +335,8 @@ jobs:
             ' dist/latest.json)
             printf '%s  %s\n' "$sha" "dist/patches/$patch" | sha256sum --check
           done
-          echo 'PARTIAL_FROM_CODE=117' >> "$GITHUB_ENV"
-          echo 'PARTIAL_FROM_VERSION=2.3.7' >> "$GITHUB_ENV"
+          echo 'PARTIAL_FROM_CODE=118' >> "$GITHUB_ENV"
+          echo 'PARTIAL_FROM_VERSION=2.3.8' >> "$GITHUB_ENV"
 
       - name: Publicar la release "latest" en el repo público
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.release_check.outputs.should_publish == 'true'

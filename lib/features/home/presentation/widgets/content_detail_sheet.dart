@@ -540,179 +540,254 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
         ),
   ];
 
-  /// Si todos [items] ya se enviaron al gestor, avisa y devuelve `true`
-  /// (no se vuelven a mandar al chat).
-  Future<bool> _alreadyDelivered(
-    List<({int chatId, int msgId})> items,
-    String what,
-  ) async {
-    if (items.isEmpty) return false;
-    if (!canDeliverToApp(ref.read(authControllerProvider).user)) return false;
-    final files = TelegramFiles.instance;
-    if (!items.every((i) => files.wasDelivered(i.chatId, i.msgId))) {
-      return false;
-    }
-    await files.unhide(
-      items
-          .map((item) => files.fileFor(item.chatId, item.msgId))
-          .whereType<TgFile>(),
-    );
-    if (!mounted) return true;
-    final router = GoRouter.of(context);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            'Ya pediste estos $what: están en tu gestor de '
-            'descargas.',
-          ),
-          persist: false,
-          duration: const Duration(seconds: 4),
-          action: SnackBarAction(
-            label: 'Ver',
-            onPressed: () => router.push('/cuenta/telegram'),
-          ),
-        ),
-      );
-    return true;
-  }
-
-  /// Pedidos al gestor en curso (estático: sobrevive a cerrar y abrir la
-  /// ficha). Evita que dos toques seguidos en "Descargar" manden el mismo
-  /// archivo dos veces al chat.
-  static final Set<String> _appInFlight = {};
-
   Future<bool> _tryAppDelivery(
     Future<Map<String, dynamic>> Function() request, {
-    bool showLoading = true,
-    String unit = 'episodio',
-    ({int chatId, int msgId})? source,
-    String? batchKey,
+    DeliverySource? source,
+    List<DeliverySource> items = const [],
   }) async {
     if (!canDeliverToApp(ref.read(authControllerProvider).user)) return false;
+    final sources = source == null ? items.toSet().toList() : [source];
+    if (sources.isEmpty) return false;
+    final files = TelegramFiles.instance;
+    final generation = files.session;
+    final api = ref.read(catalogApiProvider);
     final router = GoRouter.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    void notice(String text) {
+    void notice(String text, {bool view = false}) {
+      if (!messenger.mounted || generation != files.session) return;
       messenger
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
             content: Text(text),
             persist: false,
-            duration: const Duration(seconds: 4),
-            action: SnackBarAction(
-              label: 'Ver',
-              onPressed: () => router.push('/cuenta/telegram'),
-            ),
+            action: view
+                ? SnackBarAction(
+                    label: 'Ver',
+                    onPressed: () => router.push('/cuenta/telegram'),
+                  )
+                : null,
           ),
         );
     }
 
-    final key = source != null ? '${source.chatId}:${source.msgId}' : batchKey;
-    if (key != null && _appInFlight.contains(key)) {
-      notice('Ya lo estás pidiendo: espera un momento.');
+    Future<void> downloadVisible(DeliverySource source) async {
+      final file = files.visibleFile(source);
+      if (file == null) return;
+      if (!file.completed && !file.downloading) await files.download(file);
+      notice(switch (files.statusFor(source)) {
+        DeliveryState.downloaded => 'Ya está descargado en tu dispositivo.',
+        DeliveryState.downloading => 'Descargando en tu dispositivo…',
+        _ => 'No se pudo iniciar la descarga. Revisa el gestor.',
+      }, view: true);
+    }
+
+    if (!files.beginDelivery(sources)) {
+      // Un episodio recibido puede descargarse mientras llegan los demás.
+      if (source != null && files.visibleFile(source) != null) {
+        await downloadVisible(source);
+        return true;
+      }
+      notice('Ya hay un pedido en curso. Espera a que termine.');
       return true;
     }
-    // Ya se pidió antes: no se vuelve a mandar al chat, se descarga lo que
-    // ya llegó.
-    if (source != null) {
-      final files = TelegramFiles.instance;
-      if (files.wasDelivered(source.chatId, source.msgId)) {
-        final file = files.fileFor(source.chatId, source.msgId);
-        if (file != null) await files.unhide([file]);
-        if (!mounted) return true;
-        if (file == null) {
-          notice('Ya lo pediste: está llegando a tu gestor de descargas.');
-        } else if (file.completed) {
-          notice('Ya está descargado en tu teléfono.');
-        } else if (file.downloading) {
-          notice('Ya se está descargando en tu gestor de descargas.');
+    var delayed = false;
+    try {
+      var missing = await files.missingAfterRestore(sources);
+      if (missing.isNotEmpty) {
+        try {
+          await files
+              .refreshDeliveries(api.telegramFiles)
+              .timeout(const Duration(seconds: 5));
+        } catch (_) {
+          // El chat puede estar desconectado mientras el bot acepta pedidos.
+        }
+        if (generation != files.session) return true;
+        missing = await files.missingAfterRestore(missing);
+      }
+      if (generation != files.session) return true;
+      if (missing.isEmpty) {
+        if (source == null) {
+          notice(
+            'Todos los archivos están en el gestor. Allí puedes descargarlos.',
+            view: true,
+          );
         } else {
-          unawaited(files.download(file));
-          notice('Empezó a descargarse en tu gestor de descargas.');
+          await downloadVisible(source);
         }
         return true;
       }
-    }
-
-    void done() {
-      if (key != null) _appInFlight.remove(key);
-      if (showLoading && mounted) setState(() => _loadingAction = false);
-    }
-
-    if (key != null) _appInFlight.add(key);
-    if (showLoading) setState(() => _loadingAction = true);
-    try {
-      final response = await request();
-      done();
+      final response = missing.length < sources.length && missing.length <= 200
+          ? await api.authorizeBatchDownload(missing, toApp: true)
+          : await request();
+      if (generation != files.session) return true;
       if (response['delivery'] != 'app') {
-        // Servidor sin el modo app: devolvió el deep link normal.
         final url = _downloadLink(response);
         if (url == null) return false;
         await _openLink(url);
         return true;
       }
-      final queued = (response['queued'] as num?)?.toInt();
-      final title = response['title']?.toString();
-      if (queued == null) TelegramFiles.instance.addCatalogRow(response);
-      final String text;
-      if (queued == null) {
-        text =
-            '${title == null || title.isEmpty ? 'El archivo' : title} ya está '
-            'en tu gestor de descargas.';
-      } else if (queued == 0) {
-        text = 'No hay nada para enviar.';
-      } else {
-        text =
-            'El bot te enviará $queued '
-            '${queued == 1 ? unit : '${unit}s'}. Irán apareciendo en '
-            'tu gestor de descargas.';
+      if (source != null) {
+        files.addCatalogRow({
+          ...response,
+          'chat_id': source.chatId,
+          'msg_id': source.msgId,
+        });
       }
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(text),
-          // Con botón de acción Flutter lo deja fijo; aquí tapaba la barra
-          // de "Seleccionar" pistas.
-          persist: false,
-          duration: const Duration(seconds: 5),
-          action: queued == 0
-              ? null
-              : SnackBarAction(
-                  label: 'Ver',
-                  onPressed: () => router.push('/cuenta/telegram'),
-                ),
-        ),
-      );
+      if (response['queued'] == 0) {
+        delayed = true;
+        notice(
+          'El bot no puso archivos en cola. Revisa el gestor y vuelve a intentarlo.',
+        );
+        return true;
+      }
+      notice('Pedido enviado. Esperando los archivos del bot…');
+      delayed = !await files.waitForDelivery(missing, api.telegramFiles);
+      if (generation != files.session) return true;
+      final count = sources.where((s) => files.visibleFile(s) != null).length;
+      if (count == sources.length) {
+        notice(
+          count == 1
+              ? 'En el gestor. Toca descargar para guardarlo en tu dispositivo.'
+              : '$count archivos en el gestor. Allí puedes descargarlos.',
+          view: true,
+        );
+      } else {
+        notice(
+          '$count de ${sources.length} en el gestor. Revisa la conexión con Telegram y reintenta los pendientes.',
+          view: count > 0,
+        );
+      }
       return true;
     } on ApiException catch (e) {
-      done();
-      switch (e.statusCode) {
-        case 409:
-          // El usuario bloqueó el bot: se abre como siempre (el token sigue
-          // sin usar, no se pierde cupo).
-          final link = e.details?['deep_link']?.toString();
-          if (link == null || link.isEmpty) return false;
-          messenger.showSnackBar(SnackBar(content: Text(e.message)));
-          await _openLink(link);
-          return true;
-        case 503:
-          return false;
-        default:
-          messenger.showSnackBar(
-            SnackBar(
-              content: Text(
-                e.network ? 'Sin conexión. Intenta de nuevo.' : e.message,
-              ),
-            ),
-          );
-          return true;
+      if (generation != files.session) return true;
+      if (e.statusCode == 503) return false;
+      if (e.statusCode == 409) {
+        final link = e.details?['deep_link']?.toString();
+        if (link == null || link.isEmpty) return false;
+        notice(e.message);
+        await _openLink(link);
+        return true;
       }
+      notice(e.network ? 'Sin conexión. Intenta de nuevo.' : e.message);
+      return true;
     } catch (_) {
-      done();
-      return false;
+      notice(
+        'No se pudo confirmar el pedido. Revisa el gestor y vuelve a intentarlo.',
+      );
+      return true;
+    } finally {
+      if (generation == files.session) {
+        files.finishDelivery(sources, delayed: delayed);
+      }
     }
+  }
+
+  DeliverySource? _source(int? chatId, int? msgId) =>
+      chatId == null || msgId == null ? null : (chatId: chatId, msgId: msgId);
+
+  DeliverySource? _rowSource(Map<String, dynamic> row) => _source(
+    (row['chat_id'] as num?)?.toInt() ?? widget.item.chatId,
+    (row['msg_id'] as num?)?.toInt() ?? widget.item.msgId,
+  );
+
+  Widget _deliveryControl(
+    DeliverySource? source,
+    VoidCallback? onTap, {
+    bool wide = false,
+    bool caption = false,
+  }) {
+    final files = TelegramFiles.instance;
+    final enabled =
+        source != null &&
+        canDeliverToApp(ref.read(authControllerProvider).user);
+    return ListenableBuilder(
+      listenable: files,
+      builder: (context, _) {
+        final state = enabled ? files.statusFor(source) : DeliveryState.absent;
+        final (label, icon) = switch (state) {
+          DeliveryState.waiting => ('Esperando al bot…', Icons.hourglass_top),
+          DeliveryState.available => ('En el gestor', Icons.folder_open),
+          DeliveryState.downloading => ('Descargando…', Icons.downloading),
+          DeliveryState.downloaded => ('Descargado', Icons.download_done),
+          DeliveryState.delayed => ('Reintentar', Icons.refresh),
+          DeliveryState.absent => ('Descargar', Icons.download),
+        };
+        if (caption) {
+          return state == DeliveryState.absent
+              ? const SizedBox.shrink()
+              : Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color:
+                        state == DeliveryState.available ||
+                            state == DeliveryState.downloaded
+                        ? AppColors.success
+                        : Colors.white70,
+                  ),
+                );
+        }
+        final busy =
+            state == DeliveryState.waiting ||
+            state == DeliveryState.downloading;
+        final indicator = busy
+            ? const SizedBox.square(
+                dimension: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Colors.white,
+                ),
+              )
+            : Icon(
+                icon,
+                size: 18,
+                color:
+                    state == DeliveryState.available ||
+                        state == DeliveryState.downloaded
+                    ? AppColors.success
+                    : Colors.white,
+              );
+        return Tooltip(
+          message: state == DeliveryState.available
+              ? 'En el gestor. Toca para descargar'
+              : label,
+          child: InkWell(
+            onTap: busy ? () {} : onTap,
+            borderRadius: BorderRadius.circular(18),
+            child: wide
+                ? Center(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (busy) ...[indicator, const SizedBox(width: 5)],
+                        Flexible(
+                          child: Text(
+                            label,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                : Container(
+                    width: 34,
+                    height: 34,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.white.withValues(alpha: 0.08),
+                    ),
+                    child: indicator,
+                  ),
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _handleDownloadMovie({SameNameFile? file}) async {
@@ -730,10 +805,9 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
       return;
     }
 
+    final api = ref.read(catalogApiProvider);
     if (await _tryAppDelivery(
-      () => ref
-          .read(catalogApiProvider)
-          .authorizeDownload(chatId: chatId, msgId: msgId, toApp: true),
+      () => api.authorizeDownload(chatId: chatId, msgId: msgId, toApp: true),
       source: (chatId: chatId, msgId: msgId),
     )) {
       return;
@@ -771,19 +845,18 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
     final title = _title;
     if (categoryKey == null || categoryKey.isEmpty || title == null) return;
     if (_loadingAction) return;
-    if (await _alreadyDelivered(_sources(_seasonEpisodes), 'episodios')) return;
+    final season = _selectedSeason;
     if (!mounted) return;
 
+    final api = ref.read(catalogApiProvider);
     if (await _tryAppDelivery(
-      batchKey: 'season:$categoryKey:$title:$_selectedSeason',
-      () => ref
-          .read(catalogApiProvider)
-          .authorizeSeasonDownload(
-            categoryKey: categoryKey,
-            title: title,
-            season: _selectedSeason,
-            toApp: true,
-          ),
+      items: _sources(_seasonEpisodes),
+      () => api.authorizeSeasonDownload(
+        categoryKey: categoryKey,
+        title: title,
+        season: season,
+        toApp: true,
+      ),
     )) {
       return;
     }
@@ -796,7 +869,7 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
           .authorizeSeasonDownload(
             categoryKey: categoryKey,
             title: title,
-            season: _selectedSeason,
+            season: season,
           );
       if (!mounted) return;
       setState(() => _loadingAction = false);
@@ -893,21 +966,13 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
   /// Telegram. `true` si se resolvió así (si no, se sigue con el bot).
   Future<bool> _tryAppBatch(
     Future<Map<String, dynamic>> Function() request, {
-    required String unit,
     required List<({int chatId, int msgId})> items,
-    required String batchKey,
   }) async {
     if (_batchLoading) return false;
-    if (await _alreadyDelivered(items, '${unit}s')) return true;
     if (!mounted) return true;
     setState(() => _batchLoading = true);
     try {
-      return await _tryAppDelivery(
-        request,
-        showLoading: false,
-        unit: unit,
-        batchKey: batchKey,
-      );
+      return await _tryAppDelivery(request, items: items);
     } finally {
       if (mounted) setState(() => _batchLoading = false);
     }
@@ -915,9 +980,9 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
 
   Future<void> _handleDownloadAlbum() async {
     final item = widget.item;
-    Future<Map<String, dynamic>> request({bool toApp = false}) => ref
-        .read(catalogApiProvider)
-        .authorizeAlbumDownload(
+    final api = ref.read(catalogApiProvider);
+    Future<Map<String, dynamic>> request({bool toApp = false}) =>
+        api.authorizeAlbumDownload(
           categoryKey: item.categoryKey ?? 'music',
           artist: item.artist ?? '',
           album: item.album ?? '',
@@ -925,9 +990,7 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
         );
     if (await _tryAppBatch(
       () => request(toApp: true),
-      unit: 'pista',
       items: _sources(_episodes),
-      batchKey: 'album:${item.categoryKey}:${item.artist}:${item.album}',
     )) {
       return;
     }
@@ -949,10 +1012,7 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
     final ok =
         await _tryAppBatch(
           () => api.authorizeBatchDownload(items, toApp: true),
-          unit: 'archivo',
           items: items,
-          batchKey:
-              'batch:${items.map((i) => '${i.chatId}:${i.msgId}').join(',')}',
         ) ||
         await _runBatchRequest(() => api.authorizeBatchDownload(items));
     if (ok && mounted) {
@@ -969,16 +1029,15 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
 
     if (chatId == null || msgId == null) return;
 
+    final api = ref.read(catalogApiProvider);
     if (await _tryAppDelivery(
-      () => ref
-          .read(catalogApiProvider)
-          .authorizeDownload(chatId: chatId, msgId: msgId, toApp: true),
-      showLoading: false,
+      () => api.authorizeDownload(chatId: chatId, msgId: msgId, toApp: true),
       source: (chatId: chatId, msgId: msgId),
     )) {
       return;
     }
 
+    if (!mounted) return;
     try {
       final response = await ref
           .read(catalogApiProvider)
@@ -1316,11 +1375,9 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
             onTap: () => _handlePlayMovie(file: file),
           ),
           const SizedBox(width: 8),
-          _TrackActionButton(
-            icon: LucideIcons.download,
-            onTap: _loadingAction
-                ? null
-                : () => _handleDownloadMovie(file: file),
+          _deliveryControl(
+            _source(file.chatId, file.msgId),
+            _loadingAction ? null : () => _handleDownloadMovie(file: file),
           ),
         ],
       ),
@@ -1546,9 +1603,9 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
                               onTap: () => _handlePlayAlbumTrack(index),
                             ),
                             const SizedBox(width: 6),
-                            _TrackActionButton(
-                              icon: Icons.download_rounded,
-                              onTap: () => _handleDownloadEpisode(track),
+                            _deliveryControl(
+                              _rowSource(track),
+                              () => _handleDownloadEpisode(track),
                             ),
                           ],
                         ],
@@ -1955,35 +2012,28 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: InkWell(
-                      onTap: _loadingAction ? null : _handleDownloadMovie,
-                      borderRadius: BorderRadius.circular(AppRadii.md),
-                      child: Container(
-                        height: 48,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF16181D),
-                          borderRadius: BorderRadius.circular(AppRadii.md),
-                          border: Border.all(color: Colors.white12),
-                        ),
-                        child: Center(
-                          child: _loadingAction
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Text(
-                                  'Descargar',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                    color: Colors.white,
-                                  ),
+                    child: Container(
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF16181D),
+                        borderRadius: BorderRadius.circular(AppRadii.md),
+                        border: Border.all(color: Colors.white12),
+                      ),
+                      child: Center(
+                        child: _loadingAction
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
                                 ),
-                        ),
+                              )
+                            : _deliveryControl(
+                                _source(widget.item.chatId, widget.item.msgId),
+                                _handleDownloadMovie,
+                                wide: true,
+                              ),
                       ),
                     ),
                   ),
@@ -1993,7 +2043,7 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
               Center(
                 child: Text(
                   canDeliverToApp(ref.watch(authControllerProvider).user)
-                      ? 'Se descarga en tu gestor de descargas'
+                      ? 'El bot lo envía al gestor. Descárgalo desde allí.'
                       : 'La descarga necesita Telegram instalado',
                   style: const TextStyle(fontSize: 11, color: Colors.white38),
                 ),
@@ -2190,13 +2240,39 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
                           ),
                           const SizedBox(width: 8),
                           Expanded(
-                            child: Text(
-                              'Descargar ${_seasonLabel(_selectedSeason)}',
-                              style: const TextStyle(
-                                color: Color(0xFFFF3D1A),
-                                fontWeight: FontWeight.w700,
-                                fontSize: 13,
-                              ),
+                            child: ListenableBuilder(
+                              listenable: TelegramFiles.instance,
+                              builder: (context, _) {
+                                final sources = _sources(_seasonEpisodes);
+                                final available = sources
+                                    .where(
+                                      (s) =>
+                                          TelegramFiles.instance.visibleFile(
+                                            s,
+                                          ) !=
+                                          null,
+                                    )
+                                    .length;
+                                final pending = sources
+                                    .where(
+                                      (s) =>
+                                          TelegramFiles.instance.statusFor(s) ==
+                                          DeliveryState.waiting,
+                                    )
+                                    .length;
+                                return Text(
+                                  pending > 0 ||
+                                          (available > 0 &&
+                                              available == sources.length)
+                                      ? 'En el gestor · $available/${sources.length}'
+                                      : 'Descargar ${_seasonLabel(_selectedSeason)}',
+                                  style: const TextStyle(
+                                    color: Color(0xFFFF3D1A),
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                  ),
+                                );
+                              },
                             ),
                           ),
                           Container(
@@ -2274,6 +2350,11 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
+                                  _deliveryControl(
+                                    _rowSource(ep),
+                                    null,
+                                    caption: true,
+                                  ),
                                   if (size.isNotEmpty) ...[
                                     const SizedBox(height: 2),
                                     Text(
@@ -2305,22 +2386,9 @@ class _ContentDetailSheetState extends ConsumerState<_ContentDetailSheet> {
                               ),
                             ),
                             const SizedBox(width: 12),
-                            InkWell(
-                              onTap: () => _handleDownloadEpisode(ep),
-                              borderRadius: BorderRadius.circular(16),
-                              child: Container(
-                                width: 32,
-                                height: 32,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: Colors.white.withValues(alpha: 0.08),
-                                ),
-                                child: const Icon(
-                                  Icons.download,
-                                  color: Colors.white70,
-                                  size: 16,
-                                ),
-                              ),
+                            _deliveryControl(
+                              _rowSource(ep),
+                              () => _handleDownloadEpisode(ep),
                             ),
                           ],
                         ),
