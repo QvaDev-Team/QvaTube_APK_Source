@@ -196,6 +196,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               ),
                               const SizedBox(height: 18),
                               _GuestButton(onPressed: _exploreAsGuest),
+                              TextButton.icon(
+                                icon: const Icon(Icons.offline_pin_outlined),
+                                label: const Text('Mis descargas sin conexión'),
+                                onPressed: authState.isWorking
+                                    ? null
+                                    : () {
+                                        final router = GoRouter.of(context);
+                                        ref
+                                            .read(
+                                              authControllerProvider.notifier,
+                                            )
+                                            .continueAsGuest();
+                                        router.go('/inicio');
+                                        router.push('/cuenta/telegram');
+                                      },
+                              ),
                               const SizedBox(height: 18),
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.center,

@@ -5,6 +5,13 @@ import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+typedef ExportProgress = ({
+  double fraction,
+  int index,
+  int count,
+  bool verifying,
+});
+
 /// Puente con el canal nativo `qvatube/device` (MainActivity.kt).
 ///
 /// - `pickImage()`: abre la galería y devuelve la ruta local de la imagen
@@ -24,10 +31,22 @@ abstract final class DeviceChannel {
   static Future<List<bool>?> exportDownloads(
     List<String> paths, {
     required bool verify,
-  }) => _channel.invokeListMethod<bool>('exportDownloads', {
-    'paths': paths,
-    'verify': verify,
-  });
+    required void Function(ExportProgress) onProgress,
+  }) async {
+    if (_exportListener != null) throw StateError('Exportación en curso');
+    _ensureHandler();
+    _exportListener = onProgress;
+    try {
+      return await _channel.invokeListMethod<bool>('exportDownloads', {
+        'paths': paths,
+        'verify': verify,
+      });
+    } finally {
+      _exportListener = null;
+    }
+  }
+
+  static void Function(ExportProgress)? _exportListener;
   static bool _handlerInitialized = false;
   static void Function(String action, int? positionMs)? _mediaActionListener;
   static void Function()? _updateTapListener;
@@ -80,7 +99,18 @@ abstract final class DeviceChannel {
     if (!_handlerInitialized) {
       _handlerInitialized = true;
       _channel.setMethodCallHandler((call) async {
-        if (call.method == 'onUpdateNotificationTap') {
+        if (call.method == 'onExportProgress') {
+          final data = call.arguments as Map;
+          final total = data['total'] as int;
+          _exportListener?.call((
+            fraction: total > 0
+                ? ((data['done'] as int) / total).clamp(0.0, 1.0)
+                : 0.0,
+            index: data['index'] as int,
+            count: data['count'] as int,
+            verifying: data['phase'] == 'verify',
+          ));
+        } else if (call.method == 'onUpdateNotificationTap') {
           _updateTapListener?.call();
         } else if (call.method == 'onShareStop') {
           _shareStopListener?.call();

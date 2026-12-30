@@ -201,8 +201,9 @@ class TelegramService extends ChangeNotifier {
         _set(TgStage.waitPassword);
       case 'authorizationStateReady':
         await _prefs?.setBool(_connectedKey, true);
-        await _loadMe();
+        // TDLib ya puede leer el historial local aunque getMe tarde sin red.
         _set(TgStage.ready);
+        unawaited(_loadMe());
       case 'authorizationStateWaitEmailAddress':
       case 'authorizationStateWaitEmailCode':
       case 'authorizationStateWaitRegistration':
@@ -271,7 +272,10 @@ class TelegramService extends ChangeNotifier {
 
   Future<void> _loadMe() async {
     try {
-      final me = await _client!.send({'@type': 'getMe'});
+      final client = _client;
+      if (client == null) return;
+      final me = await client.send({'@type': 'getMe'});
+      if (client != _client || !isReady) return;
       final name = [
         me['first_name'],
         me['last_name'],
@@ -281,6 +285,7 @@ class TelegramService extends ChangeNotifier {
         name: name,
         phone: me['phone_number']?.toString() ?? '',
       );
+      notifyListeners();
     } catch (_) {}
   }
 

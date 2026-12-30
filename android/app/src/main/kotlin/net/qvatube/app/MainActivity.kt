@@ -66,7 +66,9 @@ class MainActivity : FlutterActivity() {
     private var methodChannel: MethodChannel? = null
     private val pdfExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var pendingResult: MethodChannel.Result? = null
-    private val downloadExporter = DownloadExporter(this)
+    private val downloadExporter = DownloadExporter(this) { progress ->
+        methodChannel?.invokeMethod("onExportProgress", progress)
+    }
 
     // Estado para reanudar automáticamente la instalación del APK tras conceder permisos.
     private var pendingInstallFile: File? = null

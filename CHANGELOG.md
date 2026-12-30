@@ -1,5 +1,10 @@
 # Novedades de QvaTube
 
+## 2.3.10
+- Al copiar o mover archivos, sigue el porcentaje del lote y la verificación de cada copia.
+- Abre tus descargas y reproduce los vídeos guardados sin esperar la conexión a Internet.
+- Toca dos veces a la izquierda del vídeo para retroceder 10 segundos o a la derecha para avanzar.
+
 ## 2.3.9
 - Sigue cada pedido desde la ficha y distingue los archivos que esperas del bot, los que ya aparecen en el gestor y los descargados en el dispositivo.
 - Al volver a pedir una temporada, el gestor recupera los episodios ocultos y comprueba cuáles faltan.

@@ -313,7 +313,7 @@ class TelegramFiles extends ChangeNotifier {
       if (rows != null) {
         unawaited(rows().then(applyCatalog).catchError((_) {}));
       }
-      await load(await botUsername());
+      await loadLibrary(botUsername);
     }
 
     if (tg.isReady) {
@@ -680,6 +680,18 @@ class TelegramFiles extends ChangeNotifier {
         !telegram.online.value;
   }
 
+  /// Con el identificador local del chat basta para consultar TDLib.
+  Future<void> loadLibrary(Future<String> Function() botUsername) async {
+    final prefs = await SharedPreferences.getInstance();
+    final name = prefs.containsKey(_botChatKey)
+        ? _botUsername ?? 'qvatube_bot'
+        : await botUsername().timeout(
+            const Duration(seconds: 2),
+            onTimeout: () => 'qvatube_bot',
+          );
+    await load(name);
+  }
+
   /// Lee el chat del bot [botUsername] y arma la lista de archivos.
   ///
   /// Primero con lo que TDLib tiene guardado en el teléfono (inmediato y
@@ -1017,6 +1029,7 @@ class TelegramFiles extends ChangeNotifier {
   Future<String?> coverOf(TgFile f) async {
     final cached = f.coverPath;
     if (cached != null && cached.isNotEmpty) return cached;
+    if (!TelegramService.instance.online.value) return null;
     final id = f.coverFileId, client = _client;
     if (id == null || client == null || !_coversInFlight.add(id)) return null;
     try {

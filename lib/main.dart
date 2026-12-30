@@ -18,7 +18,6 @@ import 'core/storage/app_preferences.dart';
 import 'core/widgets/glass_surface.dart';
 import 'core/theme/app_theme.dart';
 import 'core/update/update_providers.dart';
-import 'core/widgets/splash_screen.dart';
 import 'core/platform/desktop_fullscreen.dart';
 import 'features/auth/presentation/providers/auth_controller.dart';
 import 'features/catalog/application/catalog_providers.dart';
@@ -72,8 +71,6 @@ class QvaTubeApp extends ConsumerStatefulWidget {
 
 class _QvaTubeAppState extends ConsumerState<QvaTubeApp>
     with WidgetsBindingObserver {
-  bool _homeInitialLoadDone = false;
-
   @override
   void initState() {
     super.initState();
@@ -230,21 +227,8 @@ class _QvaTubeAppState extends ConsumerState<QvaTubeApp>
   @override
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
-    final authState = ref.watch(authControllerProvider);
-
-    // Si el usuario tiene sesión directa, precargamos los datos iniciales de
-    // Inicio y mantenemos la splash hasta que la vista esté lista.
-    var keepSplash = authState.status == AuthStatus.unknown;
-    if (!keepSplash && authState.canBrowse && !_homeInitialLoadDone) {
-      final recs = ref.watch(recommendationsProvider);
-      final genres = ref.watch(homeGenresProvider);
-      if (recs.isLoading && genres.isLoading) {
-        keepSplash = true;
-      } else {
-        _homeInitialLoadDone = true;
-      }
-    }
-
+    // El router ya muestra la pantalla de inicio durante la restauración.
+    // El catálogo se carga dentro de Inicio sin bloquear las descargas.
     return MaterialApp.router(
       title: 'QvaTube',
       debugShowCheckedModeBanner: false,
@@ -265,13 +249,7 @@ class _QvaTubeAppState extends ConsumerState<QvaTubeApp>
             ),
           ),
           child: GlassBackdrop(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                UpdateChecker(child: child ?? const SizedBox.shrink()),
-                if (keepSplash) const SplashScreen(),
-              ],
-            ),
+            child: UpdateChecker(child: child ?? const SizedBox.shrink()),
           ),
         );
       },

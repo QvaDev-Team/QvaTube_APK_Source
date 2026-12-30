@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -51,10 +53,11 @@ void main() {
       const channel = MethodChannel('qvatube/device');
       final messenger = tester.binding.defaultBinaryMessenger;
       final exports = <MethodCall>[];
+      final finish = Completer<List<bool>>();
       messenger.setMockMethodCallHandler(channel, (call) async {
         if (call.method != 'exportDownloads') return null;
         exports.add(call);
-        return [true, false];
+        return finish.future;
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
@@ -98,6 +101,32 @@ void main() {
       expect(find.text('2 seleccionados'), findsOneWidget);
 
       await tester.tap(copy);
+      await tester.pump();
+      await messenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(
+          const MethodCall('onExportProgress', {
+            'done': 2147483648,
+            'total': 8589934592,
+            'index': 1,
+            'count': 2,
+            'phase': 'copy',
+          }),
+        ),
+        null,
+      );
+      await tester.pump();
+      expect(find.text('25 %'), findsOneWidget);
+      expect(find.text('Copiando · 1 de 2'), findsOneWidget);
+      expect(
+        tester
+            .widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator),
+            )
+            .value,
+        0.25,
+      );
+      finish.complete([true, false]);
       await tester.pumpAndSettle();
       expect(exports.single.arguments, {
         'paths': unorderedEquals(paths),

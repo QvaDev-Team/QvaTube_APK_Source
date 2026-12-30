@@ -95,6 +95,9 @@ for old in $(printf '%s\n' "${sources[@]}" | sort -t- -k2 -rn | head -n "$MAX_SO
   echo ">> bsdiff $code -> $NEW_CODE"
   $BSDIFF "$old" "$NEW_APK" "$OUT_DIR/$file"
 
+  if [ "${VERIFY_WITH_DART:-0}" = 1 ]; then
+    dart --packages=.dart_tool/package_config.json tool/delta/verify_patch.dart "$old" "$OUT_DIR/$file" "$new_sha"
+  fi
   size="$(stat -c%s "$OUT_DIR/$file")"
   ratio=$(( size * 100 / new_size ))
   if [ "$ratio" -ge "$MAX_RATIO" ]; then

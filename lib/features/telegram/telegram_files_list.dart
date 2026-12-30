@@ -44,6 +44,7 @@ class _TelegramFilesListState extends ConsumerState<TelegramFilesList> {
   final Set<String> _selected = {};
   bool _exporting = false;
   String? _exportMessage;
+  final _progress = ValueNotifier<ExportProgress?>(null);
 
   static bool _canExport(TgFile file) =>
       file.completed && file.localPath.isNotEmpty;
@@ -63,6 +64,7 @@ class _TelegramFilesListState extends ConsumerState<TelegramFilesList> {
   void dispose() {
     _files.removeListener(_onChanged);
     TelegramService.instance.online.removeListener(_onChanged);
+    _progress.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -97,10 +99,12 @@ class _TelegramFilesListState extends ConsumerState<TelegramFilesList> {
           .then(_files.applyMusicCatalog)
           .catchError((_) {}),
     );
-    final config = await ref
+    final config = ref
         .read(siteConfigProvider.future)
         .catchError((_) => const SiteConfig());
-    await _files.load(config.botUsername ?? 'qvatube_bot');
+    await _files.loadLibrary(
+      () async => (await config).botUsername ?? 'qvatube_bot',
+    );
   }
 
   /// Reproduce [file] y, a continuación, los demás ya descargados de
@@ -260,13 +264,20 @@ class _TelegramFilesListState extends ConsumerState<TelegramFilesList> {
       if (confirmed != true || !mounted) return;
     }
     setState(() {
+      _progress.value = null;
       _exporting = true;
       _exportMessage = null;
     });
     String? message;
     try {
       final paths = selected.keys.toList();
-      final saved = await DeviceChannel.exportDownloads(paths, verify: move);
+      final saved = await DeviceChannel.exportDownloads(
+        paths,
+        verify: move,
+        onProgress: (value) {
+          if (mounted) _progress.value = value;
+        },
+      );
       if (saved == null) return;
       var copied = 0;
       var moved = 0;
@@ -297,8 +308,13 @@ class _TelegramFilesListState extends ConsumerState<TelegramFilesList> {
       final failed = paths.length - copied;
       final kept = move ? copied - moved : 0;
       message = [
-        if (!move && copied > 0) 'Se copiaron $copied archivos.',
-        if (move && moved > 0) 'Se movieron $moved archivos.',
+        if (failed == 0 && kept == 0) '100 % ·',
+        if (!move && copied > 0)
+          copied == 1
+              ? 'Se copió un archivo.'
+              : 'Se copiaron $copied archivos.',
+        if (move && moved > 0)
+          moved == 1 ? 'Se movió un archivo.' : 'Se movieron $moved archivos.',
         if (kept > 0)
           'Se guardaron $kept copias. No se pudo confirmar el borrado de sus originales.',
         if (failed > 0)
@@ -458,7 +474,7 @@ class _TelegramFilesListState extends ConsumerState<TelegramFilesList> {
           padding: EdgeInsets.symmetric(vertical: 32),
           child: Center(child: CircularProgressIndicator()),
         )
-      else if (_files.waitingForConnection)
+      else if (_files.waitingForConnection && files.isEmpty)
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 16),
           child: Row(
@@ -512,9 +528,54 @@ class _TelegramFilesListState extends ConsumerState<TelegramFilesList> {
               children: children,
             ),
           ),
-          if (_selected.isNotEmpty) _exportBar(files, visible),
+          if (_selected.isNotEmpty && !_exporting) _exportBar(files, visible),
           if (_exporting)
-            const LinearProgressIndicator(semanticsLabel: 'Guardando archivos'),
+            ValueListenableBuilder<ExportProgress?>(
+              valueListenable: _progress,
+              builder: (context, progress, _) {
+                if (progress == null) {
+                  return const SafeArea(
+                    top: false,
+                    minimum: EdgeInsets.all(16),
+                    child: Text('Elige la carpeta de destino'),
+                  );
+                }
+                final percent = (progress.fraction * 100).floor().clamp(0, 99);
+                final phase = progress.fraction >= 1
+                    ? 'Finalizando'
+                    : progress.verifying
+                    ? 'Verificando'
+                    : 'Copiando';
+                return SafeArea(
+                  top: false,
+                  minimum: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '$phase · ${progress.index} de ${progress.count}',
+                            ),
+                          ),
+                          Text(
+                            '$percent %',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      LinearProgressIndicator(
+                        value: percent / 100,
+                        minHeight: 6,
+                        borderRadius: BorderRadius.circular(4),
+                        semanticsLabel: phase,
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
         ],
       ),
     );

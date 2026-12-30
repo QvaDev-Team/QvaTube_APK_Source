@@ -75,6 +75,7 @@ class AuthState {
 /// Controlador del flujo de autenticación.
 class AuthController extends Notifier<AuthState> {
   Timer? _retryTimer;
+  int _restoreId = 0;
   int _retryAttempt = 0;
 
   @override
@@ -106,6 +107,7 @@ class AuthController extends Notifier<AuthState> {
   /// segundo plano: no hay que iniciar sesión otra vez.
   Future<void> restoreSession() async {
     _retryTimer?.cancel();
+    final id = ++_restoreId;
     final cookie = ref.read(apiClientProvider).sessionCookie;
     if (cookie == null || cookie.isEmpty) {
       if (state.status == AuthStatus.unknown) {
@@ -113,11 +115,18 @@ class AuthController extends Notifier<AuthState> {
       }
       return;
     }
+    // La consulta continúa para respetar un 401 aunque la conexión sea lenta.
+    bool current() => ref.mounted && id == _restoreId;
+    final local = Timer(const Duration(seconds: 1), () {
+      if (current() && state.status == AuthStatus.unknown) _useSavedSession();
+    });
     try {
       final user = await _repository.me();
+      if (!current()) return;
       _retryAttempt = 0;
       state = AuthState(status: AuthStatus.authenticated, user: user);
     } on ApiException catch (error) {
+      if (!current()) return;
       if (error.statusCode == 401) {
         _retryAttempt = 0;
         ref.read(apiClientProvider).sessionCookie = null;
@@ -126,14 +135,16 @@ class AuthController extends Notifier<AuthState> {
       }
       _keepOfflineSession();
     } catch (_) {
-      _keepOfflineSession();
+      if (current()) _keepOfflineSession();
+    } finally {
+      local.cancel();
     }
   }
 
   /// Sin respuesta válida del servidor pero con cookie guardada: se sigue
   /// con la sesión (el usuario guardado o el que ya estaba en memoria) y se
   /// reintenta con espera creciente (15 s, 30 s, 60 s... hasta 2 min).
-  void _keepOfflineSession() {
+  void _useSavedSession() {
     if (!state.isAuthenticated) {
       final cached = ref.read(sessionStoreProvider).user;
       state = AuthState(
@@ -141,6 +152,10 @@ class AuthController extends Notifier<AuthState> {
         user: state.user ?? (cached == null ? null : AuthUser.fromJson(cached)),
       );
     }
+  }
+
+  void _keepOfflineSession() {
+    _useSavedSession();
     final seconds = (15 * (1 << _retryAttempt)).clamp(15, 120);
     if (_retryAttempt < 3) _retryAttempt++;
     _retryTimer = Timer(Duration(seconds: seconds), () {
@@ -203,6 +218,7 @@ class AuthController extends Notifier<AuthState> {
 
   /// `POST /api/auth/logout`
   Future<void> logout() async {
+    _restoreId++;
     _retryTimer?.cancel();
     // Antes de perder la cookie: que no lleguen avisos de esta cuenta.
     await PushService.unregisterFromBackend();
@@ -217,6 +233,7 @@ class AuthController extends Notifier<AuthState> {
 
   /// Entra en modo invitado (spec §6.9: "Explorar como invitado").
   void continueAsGuest() {
+    _restoreId++;
     state = const AuthState(status: AuthStatus.guest);
   }
 

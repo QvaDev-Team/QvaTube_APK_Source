@@ -28,6 +28,8 @@ import '../../../../core/widgets/glass_surface.dart';
 import '../../../catalog/application/catalog_providers.dart';
 import '../../../catalog/domain/catalog_models.dart';
 
+import 'player_gestures.dart';
+
 /// Elemento reproducible (película, episodio, pista musical o libro).
 class PlayableMediaItem {
   const PlayableMediaItem({
@@ -652,7 +654,8 @@ class ActiveMediaSession extends ChangeNotifier with WidgetsBindingObserver {
           0;
       if (currentItem != item) return;
       final ref = _ref;
-      if (qualityResume == null &&
+      if (local == null &&
+          qualityResume == null &&
           startSeconds <= 0 &&
           ref != null &&
           !item.isOutsideCatalog) {
@@ -1818,13 +1821,18 @@ class _MediaPlayerScreenState extends ConsumerState<MediaPlayerScreen> {
                   focusNode: _keyFocus,
                   autofocus: true,
                   onKeyEvent: _onPlayerKey,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
+                  child: PlayerGestures(
                     onTap: _toggleControls,
-                    // Doble clic en escritorio: pantalla completa, como en
-                    // cualquier reproductor de PC.
-                    onDoubleTap: DeviceChannel.isDesktop
+                    onFullscreen: DeviceChannel.isDesktop
                         ? _toggleLandscape
+                        : null,
+                    onSeek:
+                        _session.controller?.value.isInitialized == true &&
+                            !_session.loading
+                        ? (seconds) {
+                            _session.seekRelative(seconds);
+                            _scheduleHideControls();
+                          }
                         : null,
                     child: Stack(
                       fit: StackFit.expand,
